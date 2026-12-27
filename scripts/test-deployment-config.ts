@@ -34,8 +34,12 @@ const configuration = JSON.parse(
 ) as DeploymentConfig;
 
 function verifyConfiguration(candidate: DeploymentConfig) {
+  // CLI uploads add these transport fields; Git deployments omit them.
+  // Validate their exact values without relaxing the build/branch safeguards.
+  if ("name" in candidate) assert.equal(candidate.name, "medspace");
+  if ("version" in candidate) assert.equal(candidate.version, 2);
   assert.deepEqual(
-    Object.keys(candidate).sort(),
+    Object.keys(candidate).filter((key) => key !== "name" && key !== "version").sort(),
     ["$schema", "buildCommand", "git"].sort(),
   );
   assert.equal(candidate.$schema, "https://openapi.vercel.sh/vercel.json");
@@ -96,6 +100,9 @@ console.log(
   "PASS the release runner executes every ordered gate, stops at failure and detects omitted/reordered schema/package checks",
 );
 verifyConfiguration(configuration);
+verifyConfiguration({ ...configuration, name: "medspace", version: 2 });
+assert.throws(() => verifyConfiguration({ ...configuration, name: "different-project" }));
+assert.throws(() => verifyConfiguration({ ...configuration, version: 1 }));
 console.log(
   "PASS versioned main-only deployment configuration preserves the ordered build gates",
 );

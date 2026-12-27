@@ -4,6 +4,8 @@ import { usePathname } from "next/navigation";
 import ConnectionBanner from "@/components/ConnectionBanner";
 import Sidebar from "@/components/Sidebar";
 import TabBar from "@/components/TabBar";
+import ClinicContact from "@/components/ClinicContact";
+import { isClinicContactPage } from "@/lib/clinic-contact";
 
 // Two different apps share one deployment. The doctor gets navigation chrome;
 // the patient gets a bare, phone-shaped page reached from a WhatsApp link and
@@ -26,8 +28,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   }
 
   if (isPublic) {
+    const showContact = isClinicContactPage(pathname);
     return (
-      <main className="mx-auto w-full max-w-[460px] px-4">{children}</main>
+      <>
+        <main className={`mx-auto w-full max-w-[460px] px-4 ${showContact ? "pb-[calc(96px+env(safe-area-inset-bottom))]" : ""}`}>{children}</main>
+        {showContact && <ClinicContact key={pathname} />}
+      </>
     );
   }
 

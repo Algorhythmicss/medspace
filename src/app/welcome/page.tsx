@@ -3,6 +3,9 @@ import type { Metadata } from "next";
 import { Stethoscope, HeartPulse, ClipboardList, ChevronRight } from "lucide-react";
 import { ArtBand } from "@/components/Art";
 import { db } from "@/lib/db";
+import DemoGuide from "@/components/DemoGuide";
+import { assessmentEnabled } from "@/lib/assessment-server";
+import { liveClinicEnabled } from "@/lib/live-clinic-server";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +23,10 @@ export default async function Welcome() {
   const clinic = await db.clinic.findUnique({ where: { id: "clinic" } }).catch(() => null);
   // Only offer the front-desk door if a staff passcode is actually configured.
   const hasStaff = !!process.env.MEDSPACE_STAFF_PASSCODE;
+  const isPublicDemo = process.env.MEDSPACE_PUBLIC_DEMO_ACCESS === "true";
 
   return (
-    <div className="flex min-h-dvh flex-col justify-center py-8">
+    <div className="flex min-h-[calc(100dvh-96px)] flex-col justify-center py-8">
       <div className="relative mb-7 overflow-hidden rounded-[26px] shadow-[var(--lift-lg)]">
         <ArtBand name="consultation" height="h-[200px] lg:h-[260px]" priority />
         <div className="absolute inset-0 bg-gradient-to-t from-[rgba(70,79,150,0.92)] via-[rgba(70,79,150,0.35)] to-transparent" />
@@ -35,6 +39,8 @@ export default async function Welcome() {
           </p>
         </div>
       </div>
+
+      {isPublicDemo && <DemoGuide hasStaff={hasStaff} live={liveClinicEnabled()} assessment={assessmentEnabled()} />}
 
       <p className="label mb-3 px-1">How would you like to continue?</p>
 
@@ -91,8 +97,9 @@ export default async function Welcome() {
       </div>
 
       <p className="t-micro mt-7 px-2 text-center text-ink3">
-        Patient records are private and only opened with the clinic’s passcode or
-        your own personal link.
+        {isPublicDemo
+          ? "Explore with synthetic patients only. Demo passcodes are shown on the doctor and staff sign-in screens."
+          : "Patient records are private and only opened with the clinic’s passcode or your own personal link."}
       </p>
     </div>
   );

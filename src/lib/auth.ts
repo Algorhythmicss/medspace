@@ -101,3 +101,13 @@ export function staffPasscodeMatches(input: string): boolean {
   if (!staff || staff === process.env.MEDSPACE_PASSCODE) return false;
   return constantEquals(input, staff);
 }
+
+/** Explicit opt-in for the publicly shared, synthetic-data demonstration only. */
+export function publicDemoPasscode(kind: SessionKind): string | null {
+  if (process.env.MEDSPACE_PUBLIC_DEMO_ACCESS !== "true") return null;
+  const code = kind === "staff"
+    ? process.env.MEDSPACE_STAFF_PASSCODE
+    : process.env.MEDSPACE_PASSCODE;
+  if (!code || (kind === "staff" && !staffPasscodeMatches(code))) return null;
+  return code;
+}

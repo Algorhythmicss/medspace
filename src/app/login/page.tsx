@@ -9,6 +9,7 @@ import {
   createSessionValue,
   hashLoginKey,
   passcodeMatches,
+  publicDemoPasscode,
   staffPasscodeMatches,
   sessionCookieName,
   sessionMaxAge,
@@ -33,6 +34,7 @@ export default async function Login({
   // Which door you came through. Each door accepts ONLY its own passcode, so a
   // code opens the role its screen is for — never the other one.
   const isDesk = desk === "1";
+  const demoPasscode = publicDemoPasscode(isDesk ? "staff" : "doctor");
 
   async function signIn(formData: FormData) {
     "use server";
@@ -140,6 +142,15 @@ export default async function Login({
 
       <form action={signIn} className="space-y-2.5">
         <input type="hidden" name="next" value={next ?? ""} />
+        {demoPasscode && (
+          <aside aria-label="Demo access" className="flex items-center justify-between gap-4 rounded-xl border border-hairline px-4 py-3">
+            <div>
+              <p className="text-[14px] font-semibold text-ink">Demo access</p>
+              <p className="text-[12px] text-ink2">{isDesk ? "Staff" : "Doctor"} passcode</p>
+            </div>
+            <code className="break-all text-right text-[20px] font-semibold tracking-[0.12em] text-ink">{demoPasscode}</code>
+          </aside>
+        )}
         <PasscodeInput />
         {e === "slow" ? (
           <p className="text-center text-[13px] font-medium text-coral">
@@ -166,7 +177,9 @@ export default async function Login({
       </p>
 
       <p className="t-micro mt-4 text-center text-ink3">
-        Patient records are confidential. Do not share this passcode.
+        {demoPasscode
+          ? "Synthetic data only. Please don’t enter real patient information."
+          : "Patient records are confidential. Do not share this passcode."}
       </p>
     </div>
   );

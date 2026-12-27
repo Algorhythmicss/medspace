@@ -1,5 +1,6 @@
 import { clinicDayStart } from "@/lib/live-clinic";
 import Link from "next/link";
+import AttendedVisit from "@/components/live/AttendedVisit";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { db } from "@/lib/db";
@@ -92,6 +93,7 @@ export default async function NewVisit({
           New visit
         </span>
       </header>
+      <AttendedVisit patientId={id} />
 
       <div className="mb-5">
         <Briefing

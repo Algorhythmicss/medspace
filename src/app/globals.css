@@ -446,3 +446,48 @@ body {
     font-size: 11px;
   }
 }
+
+/* Touch targets for the two-day board and check-in controls. */
+@layer components {
+  .queue-surface {
+    --ink-3: #6e6c7b;
+    --color-ink3: #6e6c7b;
+    --color-jade: #426849;
+    --color-butter: #865e12;
+  }
+  .queue-surface .queue-row-tools > :is(div,details) {
+    margin-top: 0;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .queue-surface .queue-row-tools > :is(details[open],div:has(img)) {
+    width: 100%;
+  }
+  .queue-surface .btn {
+    min-height: 44px;
+    padding: 0.65rem 1rem;
+    font-size: 0.9rem;
+    line-height: 1.25;
+  }
+  .queue-surface .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--sunk);
+    color: var(--ink-2);
+  }
+  .queue-surface :is(button, summary, select, a):focus-visible {
+    outline: 3px solid var(--peri);
+    outline-offset: 3px;
+  }
+  .queue-surface button:disabled {
+    opacity: 0.52;
+    cursor: default;
+  }
+  .queue-surface button:not(:disabled) {
+    cursor: pointer;
+  }
+  .queue-surface .chip {
+    min-height: 40px;
+  }
+}

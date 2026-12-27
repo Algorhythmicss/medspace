@@ -84,6 +84,7 @@ model Patient {
   tasks        CarePlanTask[]
   access       PatientAccess[]
   queueEntries QueueEntry[]
+  queueMember QueueMember?
   documents    MedicalDocument[]
   initialAssessments InitialAssessment[]
   assessmentUploadLimit AssessmentUploadLimit?
@@ -369,17 +370,21 @@ model PatientAccess {
   @@index([patientId, status])
 }
 
-// Front-desk live queue: who is in the clinic right now, in arrival order.
-// Populated by staff (a separate passcode that opens ONLY the queue, no charts)
-// and worked by the doctor. A walk-in list, deliberately NOT a booking calendar
-// — scheduling/slots are the bloat this project refuses. An entry becomes "seen"
-// automatically when the doctor starts that patient's visit, or when marked done.
+// One numbered line for the IST day. An online reservation has no arrival
+// and can have no chart until reception verifies the person in the clinic.
 model QueueEntry {
   id        String    @id @default(cuid())
-  patient   Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  patientId String
+  patient   Patient?  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  patientId String?
+  member    QueueMember? @relation(fields: [memberId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  memberId  String?
+  source    String @default("desk")
+  heldAt    DateTime?
+  sortOrder Int?
+  timingInvalid Boolean @default(false)
+  durationSeconds Int?
   status    String    @default("waiting") // waiting | called | in_consultation | completed | cancelled | seen (legacy)
-  arrivedAt DateTime  @default(now())
+  arrivedAt DateTime? @default(now())
   seenAt    DateTime?
   note      String? // optional reason for visit, front-desk entered
   dayKey    String?
@@ -405,20 +410,31 @@ model QueueEntry {
   @@index([status, arrivedAt])
   @@index([patientId, status])
   @@index([dayKey, status, queuedAt])
+  @@index([memberId, dayKey])
+  @@index([status, seenAt])
 }
 
 model ClinicLiveSettings {
   id String @id @default("clinic")
-  clinic Clinic @relation(fields: [id], references: [id], onDelete: Cascade)
+  clinic Clinic @relation(fields: [id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   averageMinutes Int?
+  inviteCode String?
+  openMinute Int @default(540)
+  closeMinute Int @default(1080)
+  weekdays String @default("123456")
+  capacity Int @default(40)
+  online Boolean @default(false)
+  learnedMinutes Int?
+  sampleCount Int @default(0)
   paused Boolean @default(false)
   revision Int @default(0)
-  updatedAt DateTime @updatedAt
+  updatedAt DateTime @default(now()) @updatedAt
 }
 
 model ClinicQueueDay {
   dayKey String @id
   nextNumber Int @default(1)
+  closed Boolean @default(false)
 }
 
 model LiveCommandReceipt {
@@ -433,9 +449,9 @@ model LiveCommandReceipt {
 
 model ProgressPhotoRequest {
   id String @id @default(cuid())
-  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   patientId String
-  task CarePlanTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  task CarePlanTask? @relation(fields: [taskId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   taskId String? @unique
   instructions String
   maximumPhotos Int @default(3)
@@ -448,11 +464,11 @@ model ProgressPhotoRequest {
 
 model CareMedia {
   id String @id @default(cuid())
-  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   patientId String
-  request ProgressPhotoRequest? @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  request ProgressPhotoRequest? @relation(fields: [requestId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   requestId String?
-  queueEntry QueueEntry? @relation(fields: [queueEntryId], references: [id], onDelete: SetNull)
+  queueEntry QueueEntry? @relation(fields: [queueEntryId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   queueEntryId String?
   kind String // progress_photo | doctor_audio
   name String
@@ -479,4 +495,69 @@ model LoginAttempt {
   failedAt DateTime @default(now())
 
   @@index([key, failedAt])
+}
+
+// Patient portal identity. One account is a person. Its ID is a lookup
+// handle only. Auth and chart grants are entirely separate.
+model QueueAccount {
+  id String @id @default(cuid())
+  subject String @unique
+  publicId String @unique
+  name String?
+  phone String?
+  createdAt DateTime @default(now())
+  sessions QueueSession[]
+  clinics QueueConnection[]
+}
+
+model QueueSession {
+  digest String @id
+  account QueueAccount @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  accountId String
+  expiresAt DateTime
+  @@index([accountId])
+  @@index([expiresAt])
+}
+
+// Portal index only. The clinic-local member is authoritative on every read.
+model QueueConnection {
+  account QueueAccount @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  accountId String
+  clinicKey String
+  clinicName String
+  doctorName String
+  joinedAt DateTime @default(now())
+  @@id([accountId, clinicKey])
+}
+
+// Local to one practice. Never follow a phone match automatically.
+model QueueMember {
+  id String @id @default(cuid())
+  accountRef String @unique
+  publicId String @unique
+  name String
+  phone String
+  joinedAt DateTime @default(now())
+  patientId String? @unique
+  patient Patient? @relation(fields: [patientId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  entries QueueEntry[]
+}
+
+model QueueEvent {
+  id String @id @default(cuid())
+  entryId String
+  actor String
+  kind String
+  reason String?
+  fromPosition Int?
+  toPosition Int?
+  createdAt DateTime @default(now())
+  @@index([entryId, createdAt])
+}
+
+model QueueLimit {
+  key String @id
+  attempts Int
+  resetAt DateTime
+  @@index([resetAt])
 }

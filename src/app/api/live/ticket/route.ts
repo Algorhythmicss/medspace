@@ -1,7 +1,12 @@
 import QRCode from "qrcode";
 import { hasClinicSession, hasStaffSession } from "@/lib/session";
 import { assertAssessmentOrigin } from "@/lib/assessment-server";
-import { boundedJson, liveFailure, liveJson } from "@/lib/live-http";
+import {
+  boundedJson,
+  liveFailure,
+  liveHeaders,
+  liveJson,
+} from "@/lib/live-http";
 import {
   ClinicError,
   commandId,
@@ -28,7 +33,13 @@ export async function GET(request: Request) {
         "ticket_expired",
         "Ask reception for your current queue link.",
       );
-    return liveJson(await queueTicketSnapshot(header.slice(7)));
+    const ticket = await queueTicketSnapshot(
+      header.slice(7),
+      request.headers.get("x-queue-version"),
+    );
+    return ticket
+      ? liveJson(ticket)
+      : new Response(null, { status: 204, headers: liveHeaders });
   } catch (error) {
     return liveFailure(error);
   }
@@ -65,7 +76,9 @@ export async function POST(request: Request) {
           include: { patient: { select: { linkVersion: true } } },
         });
         if (
-          !entry ||
+          !entry?.arrivedAt ||
+          !entry.patientId ||
+          !entry.patient ||
           !["waiting", "called", "in_consultation"].includes(entry.status) ||
           (entry.status === "waiting" &&
             entry.dayKey !== clinicDay() &&
@@ -83,6 +96,12 @@ export async function POST(request: Request) {
             include: { patient: { select: { linkVersion: true } } },
           });
         }
+        if (!entry.patient || !entry.patientId)
+          throw new ClinicError(
+            409,
+            "arrival_ended",
+            "Check the patient in first.",
+          );
         return {
           patientId: entry.patientId,
           entryId: entry.id,

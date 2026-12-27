@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { boardVersion } from "@/lib/queue-model";
 import type { ClinicSnapshot } from "@/lib/live-clinic";
 type Command = { commandId: string; kind: string; [key: string]: unknown };
 export function useClinicState(
@@ -63,7 +64,20 @@ export function useClinicState(
     async (signal?: AbortSignal) => {
       const requestedScope = currentScope.current;
       const response = await fetch(endpoint, {
-        headers: headers(),
+        headers: {
+          ...headers(),
+          ...((role === "doctor" ||
+            role === "staff" ||
+            endpoint === "/api/live/ticket") &&
+          newest.current >= 0
+            ? {
+                "X-Queue-Version": boardVersion(
+                  newest.current,
+                  new Date(newestTime.current),
+                ),
+              }
+            : {}),
+        },
         cache: "no-store",
         signal: signal
           ? AbortSignal.any([signal, AbortSignal.timeout(10000)])
@@ -76,6 +90,9 @@ export function useClinicState(
           response.status === 403 ||
           response.status === 404
         ) {
+          // A 204 cannot restore a board cleared after a session change.
+          newest.current = -1;
+          newestTime.current = 0;
           setData(null);
           pendingRef.current = null;
           setPending(null);
@@ -91,11 +108,16 @@ export function useClinicState(
             : "Live updates are unavailable. Your last saved state may be out of date.",
         );
       }
+      if (response.status === 204) {
+        setStale(false);
+        if (!pendingRef.current) setError("");
+        return;
+      }
       const snapshot = await response.json();
       if (!signal?.aborted && requestedScope === currentScope.current)
         accept(snapshot);
     },
-    [endpoint, headers, accept, storageKey],
+    [endpoint, headers, accept, storageKey, role],
   );
   useEffect(() => {
     mounted.current = true;
@@ -150,13 +172,15 @@ export function useClinicState(
       }
       timer = setTimeout(
         poll,
-        Math.min(30000, 3000 * 2 ** Math.min(failures, 3)),
+        Math.min(30000, 5000 * 2 ** Math.min(failures, 3)),
       );
     }
     const resume = () => {
       clearTimeout(timer);
       void poll();
     };
+    const offline = () => setStale(true);
+    window.addEventListener("offline", offline);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("online", resume);
     window.addEventListener("focus", resume);
@@ -165,6 +189,7 @@ export function useClinicState(
       mounted.current = false;
       controller.abort();
       clearTimeout(timer);
+      window.removeEventListener("offline", offline);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", resume);
       window.removeEventListener("focus", resume);

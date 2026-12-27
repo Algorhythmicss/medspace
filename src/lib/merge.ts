@@ -139,6 +139,12 @@ export async function mergePatients(keeperId: string, duplicateId: string) {
       }
     }
 
+    const members=await tx.queueMember.findMany({
+      where:{patientId:{in:[keeperId,duplicateId]}},select:{id:true,patientId:true},
+    });
+    if(members.length>1) throw new Error("These files have different patient IDs. Verify the identity before merging.");
+    if(members[0]?.patientId===duplicateId)
+      await tx.queueMember.update({where:{id:members[0].id},data:{patientId:keeperId}});
     // front-desk queue: move the duplicate's entries onto the keeper — the
     // Cascade on the patient row would otherwise delete a waiting walk-in the
     // moment we merge — then collapse a double check-in to the earliest arrival.

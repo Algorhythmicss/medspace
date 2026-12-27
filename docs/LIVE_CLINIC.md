@@ -1,5 +1,9 @@
 # Live clinic flow — 3 November 2026
 
+## Current queue contract · 27 December 2026
+
+[Invite-only queue and operating guide](INVITE_QUEUE.md) supersedes the earlier walk-in-only scope for this working tree. The short-lived private ticket remains available for manual visits. The queue identity has no chart privileges. Apply the new migration and the expanded schema preflight before enabling this build. The earlier release evidence below refers to the earlier app.
+
 ## Authorized scope
 
 The founder requested live staff check-in, doctor updates, private patient queue number/position and conservative ETA, a doctor-controlled average consultation time, assigned follow-up progress photos, and doctor-recorded audio shared with the patient. Keep the interface minimal. Finish independently and test doctor, patient and staff together in three separate browser sessions.

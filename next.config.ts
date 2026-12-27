@@ -63,7 +63,7 @@ const nextConfig: NextConfig = {
           {
             key: "Permissions-Policy",
             value:
-              "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
+              "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()",
           },
           { key: "Content-Security-Policy", value: csp },
           // Force HTTPS so a credential-bearing patient link can't be sent over

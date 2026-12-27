@@ -8,15 +8,20 @@ export type QueueStatus =
   | "expired";
 export type QueueItem = {
   id: string;
-  patientId: string;
+  patientId: string | null;
   name: string;
-  fileNumber: number;
+  fileNumber: number | null;
   ageYears: number | null;
   sex: string | null;
   number: number | null;
   dayKey: string | null;
   status: QueueStatus;
-  arrivedAt: string;
+  arrivedAt: string | null;
+  heldAt?: string | null;
+  sortOrder?: number | null;
+  source?: string;
+  contact?: string;
+  connected?: boolean;
   queuedAt: string;
   calledAt: string | null;
   startedAt: string | null;
@@ -32,7 +37,12 @@ export type QueueItem = {
     tempF: number | null;
   };
 };
-export type LiveSettings = { averageMinutes: number | null; paused: boolean };
+export type LiveSettings = {
+  averageMinutes: number | null;
+  paused: boolean;
+  learnedMinutes?: number | null;
+  sampleCount?: number;
+};
 export type MediaItem = {
   id: string;
   kind: "progress_photo" | "doctor_audio";
@@ -55,6 +65,8 @@ export type PhotoRequest = {
 };
 export type PatientQueue = {
   entry: Pick<QueueItem, "id" | "number" | "dayKey" | "status"> | null;
+  arrived?: boolean;
+  held?: boolean;
   position: number | null;
   ahead: number | null;
   estimateMinutes: number | null;
@@ -67,6 +79,10 @@ export type ClinicSnapshot = {
   dayKey: string;
   settings: LiveSettings;
   entries?: QueueItem[];
+  tomorrow?: QueueItem[];
+  days?: import("./queue-model").DayInfo[];
+  invite?: { code: string; url: string } | null;
+  hours?: import("./queue-model").Hours;
   patientQueue?: PatientQueue;
   photoRequests?: PhotoRequest[];
   messages?: MediaItem[];
@@ -109,7 +125,8 @@ export function isDoctorSlot(status: string) {
 export function queueOrder(entries: QueueItem[]): QueueItem[] {
   const chosen = new Map<string, QueueItem>();
   for (const entry of entries) {
-    const prior = chosen.get(entry.patientId);
+    const key = entry.patientId ?? "booking:" + entry.id;
+    const prior = chosen.get(key);
     if (
       !prior ||
       (isDoctorSlot(entry.status) && !isDoctorSlot(prior.status)) ||
@@ -117,23 +134,21 @@ export function queueOrder(entries: QueueItem[]): QueueItem[] {
         entry.dayKey !== null &&
         prior.dayKey === null)
     )
-      chosen.set(entry.patientId, entry);
+      chosen.set(key, entry);
   }
   const ordered = [...chosen.values()].sort(
     (a, b) =>
       Number(isDoctorSlot(b.status)) - Number(isDoctorSlot(a.status)) ||
-      new Date(a.dayKey ? a.queuedAt : a.arrivedAt).getTime() -
-        new Date(b.dayKey ? b.queuedAt : b.arrivedAt).getTime() ||
+      Number(Boolean(a.heldAt)) - Number(Boolean(b.heldAt)) ||
+      (a.sortOrder ?? Infinity) - (b.sortOrder ?? Infinity) ||
+      new Date(a.dayKey ? a.queuedAt : (a.arrivedAt ?? a.queuedAt)).getTime() -
+        new Date(
+          b.dayKey ? b.queuedAt : (b.arrivedAt ?? b.queuedAt),
+        ).getTime() ||
+      (a.number ?? 0) - (b.number ?? 0) ||
       a.id.localeCompare(b.id),
   );
-  // A legacy duplicate arrival is still one person. Do not invent a second
-  // place or change historical records just to render the live projection.
-  const seen = new Set<string>();
-  return ordered.filter((entry) => {
-    if (seen.has(entry.patientId)) return false;
-    seen.add(entry.patientId);
-    return true;
-  });
+  return ordered;
 }
 export function patientQueue(
   entries: QueueItem[],
@@ -144,18 +159,22 @@ export function patientQueue(
   const entry = own
     ? { id: own.id, number: own.number, dayKey: own.dayKey, status: own.status }
     : null;
-  const position = own
-    ? entries.findIndex((item) => item.id === own.id) + 1
-    : 0;
+  const state = {
+    entry,
+    arrived: Boolean(own?.arrivedAt),
+    held: Boolean(own?.heldAt),
+  };
+  const line = entries.filter((item) => !item.heldAt);
+  const position = own ? line.findIndex((item) => item.id === own.id) + 1 : 0;
   if (!own || position === 0)
-    return { entry, position: null, ahead: null, estimateMinutes: null };
+    return { ...state, position: null, ahead: null, estimateMinutes: null };
   const ahead = position - 1;
   if (settings.paused || !settings.averageMinutes || own.status !== "waiting")
-    return { entry, position, ahead, estimateMinutes: null };
-  const average = settings.averageMinutes;
+    return { ...state, position, ahead, estimateMinutes: null };
+  const average = settings.learnedMinutes ?? settings.averageMinutes;
   const block = average + Math.max(5, Math.ceil(average * 0.5));
   let minutes = 0;
-  for (const item of entries.slice(0, ahead)) {
+  for (const item of line.slice(0, ahead)) {
     if (item.status === "in_consultation" && item.startedAt) {
       const elapsed = Math.max(
         0,
@@ -165,10 +184,11 @@ export function patientQueue(
     } else minutes += block;
   }
   return {
-    entry,
+    ...state,
     position,
     ahead,
-    estimateMinutes: Math.ceil(minutes / 5) * 5,
+    // Never count down to a promise just because a long visit ran over.
+    estimateMinutes: ahead ? Math.max(10, Math.ceil(minutes / 5) * 5) : 0,
   };
 }
 export function etaLabel(minutes: number | null): string {

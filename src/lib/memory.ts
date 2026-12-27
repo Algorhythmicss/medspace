@@ -192,7 +192,7 @@ export async function buildMemoryCard(
   if (!patient) return null;
 
   let checkin: Checkin | null = null;
-  if (checkinRow) {
+  if (checkinRow?.arrivedAt) {
     const bits: string[] = [];
     if (checkinRow.bpSys)
       bits.push(`BP ${checkinRow.bpSys}/${checkinRow.bpDia ?? "?"}`);

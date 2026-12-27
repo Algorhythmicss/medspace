@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
+import { inviteQueueEnabled } from "@/lib/queue-engine";
 import { db } from "@/lib/db";
 import { updateClinicSettings } from "@/app/actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function ClinicSetup() {
-  const clinic = await db.clinic.findUnique({ where: { id: "clinic" } });
+  const clinic = await db.clinic.findUnique({ where: { id: "clinic" },include:{liveSettings:true} });
 
   return (
     <div className="mx-auto w-full max-w-[560px] pt-3">
@@ -47,6 +48,11 @@ export default async function ClinicSetup() {
           <span className="t-cap mb-1.5 block font-semibold text-ink2">Address</span>
           <textarea name="address" rows={3} defaultValue={clinic?.address ?? ""} className="field ring-focus w-full resize-y" />
         </label>
+        {inviteQueueEnabled() && <label className="block">
+          <span className="t-cap mb-1.5 block font-semibold text-ink2">Average minutes per consultation</span>
+          <input type="number" min={1} max={240} name="averageMinutes" required defaultValue={clinic?.liveSettings?.averageMinutes??""} placeholder="e.g. 12" className="field ring-focus w-full" />
+          <span className="t-micro mt-1.5 block text-ink3">This starts the wait estimate. MedSpace adjusts it as you see patients. Set hours and open booking in Live queue.</span>
+        </label>}
         <button type="submit" className="btn btn-primary w-full py-3.5">Save clinic</button>
         <p className="t-micro text-center text-ink3">Registration number appears on every electronic prescription.</p>
       </form>

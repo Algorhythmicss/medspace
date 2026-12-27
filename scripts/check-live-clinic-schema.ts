@@ -46,6 +46,12 @@ async function main() {
           "LiveCommandReceipt",
           "ProgressPhotoRequest",
           "CareMedia",
+          "QueueAccount",
+          "QueueConnection",
+          "QueueEvent",
+          "QueueLimit",
+          "QueueMember",
+          "QueueSession",
         ],
       ],
     );
@@ -66,7 +72,7 @@ async function main() {
         policies: 0,
         exposed: 0,
         effective_access: false,
-        checks: 2,
+        checks: 8,
         foreign_keys: 1,
         indexes: 1,
       },
@@ -100,12 +106,30 @@ async function main() {
         foreign_keys: 2,
         indexes: 3,
       },
+      ...[
+        ["QueueAccount", 2, 0, 3],
+        ["QueueConnection", 1, 1, 1],
+        ["QueueEvent", 2, 0, 2],
+        ["QueueLimit", 1, 0, 2],
+        ["QueueMember", 2, 1, 4],
+        ["QueueSession", 1, 1, 3],
+      ].map(([name, checks, foreign_keys, indexes]) => ({
+        name,
+        rls: true,
+        policies: 0,
+        exposed: 0,
+        effective_access: false,
+        checks,
+        foreign_keys,
+        indexes,
+      })),
     ]);
     const queue = await client.query(
       `SELECT indexname,indexdef FROM pg_indexes WHERE schemaname='public' AND tablename='QueueEntry' AND indexname LIKE 'QueueEntry_%' ORDER BY indexname`,
     );
     for (const name of [
       "QueueEntry_live_number_unique",
+      "QueueEntry_live_member_unique",
       "QueueEntry_live_patient_unique",
       "QueueEntry_one_doctor_slot",
     ])
@@ -119,9 +143,24 @@ async function main() {
       );
     const fields = await client.query(
       `SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='QueueEntry' AND column_name=ANY($1::text[])`,
-      [["dayKey", "number", "queuedAt", "calledAt", "startedAt", "revision"]],
+      [
+        [
+          "dayKey",
+          "number",
+          "queuedAt",
+          "calledAt",
+          "startedAt",
+          "revision",
+          "memberId",
+          "sortOrder",
+          "source",
+          "heldAt",
+          "timingInvalid",
+          "durationSeconds",
+        ],
+      ],
     );
-    assert.equal(fields.rowCount, 6);
+    assert.equal(fields.rowCount, 12);
     const patient =
       await client.query(`SELECT count(*)::int AS columns FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'Patient' AND is_nullable = 'NO'
@@ -129,7 +168,7 @@ async function main() {
     assert.equal(patient.rows[0].columns, 2);
     await client.query("COMMIT");
     console.log(
-      "PASS read-only live clinic schema preflight: five private tables, constraints, indexes and ownership columns",
+      "PASS read-only live clinic schema preflight: eleven private tables, constraints, indexes and ownership columns",
     );
   } finally {
     await client.end();

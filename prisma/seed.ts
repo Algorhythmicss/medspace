@@ -61,6 +61,12 @@ async function main() {
   await db.clinicLiveSettings.deleteMany();
   await db.medicalDocument.deleteMany();
   await db.queueEntry.deleteMany();
+  await db.queueEvent.deleteMany();
+  await db.queueMember.deleteMany();
+  await db.queueSession.deleteMany();
+  await db.queueConnection.deleteMany();
+  await db.queueAccount.deleteMany();
+  await db.queueLimit.deleteMany();
   await db.patientAccess.deleteMany();
   await db.carePlanTask.deleteMany();
   await db.observation.deleteMany();

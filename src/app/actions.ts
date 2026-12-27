@@ -16,6 +16,8 @@ import {
   assertQueueAccess,
   clearStaffSession,
 } from "@/lib/session";
+import { inviteQueueEnabled, randomCode, refreshPace } from "@/lib/queue-engine";
+import { clearQueueSession, portalEnabled } from "@/lib/queue-portal";
 import { supabaseForAuth } from "@/lib/supabase";
 import { hasActiveAccess } from "@/lib/patientAccess";
 import { HOME_METRICS } from "@/lib/metrics";
@@ -216,7 +218,7 @@ export async function createVisit(input: NewVisitInput) {
     if (liveClinicEnabled()) await finishQueueVisit(tx, value.patientId);
     else
       await tx.queueEntry.updateMany({
-        where: { patientId: value.patientId, status: "waiting" },
+        where: { patientId: value.patientId, status: "waiting", arrivedAt:{not:null} },
         data: { status: "seen", seenAt: now },
       });
     await tx.patient.update({
@@ -982,10 +984,23 @@ export async function updateClinicSettings(formData: FormData) {
     phone: storablePhone(clipped(formData.get("phone"), 40)),
     address: clipped(formData.get("address"), 500) || null,
   };
-  await db.clinic.upsert({
-    where: { id: "clinic" },
-    create: { id: "clinic", ...data },
-    update: data,
+  const average=Number(formData.get("averageMinutes"));
+  const setupQueue=inviteQueueEnabled() && formData.has("averageMinutes");
+  if(setupQueue && (!Number.isInteger(average)||average<1||average>240)) return;
+  await db.$transaction(async(tx)=>{
+    await tx.clinic.upsert({
+      where: { id: "clinic" },
+      create: { id: "clinic", ...data },
+      update: data,
+    });
+    if (setupQueue) {
+      await lockClinic(tx);
+      const prior=await tx.clinicLiveSettings.findUniqueOrThrow({where:{id:"clinic"}});
+      await tx.clinicLiveSettings.update({where:{id:"clinic"},data:{averageMinutes:average,
+        inviteCode:prior.inviteCode??randomCode()}});
+      await refreshPace(tx);
+      await touchClinic(tx);
+    }
   });
   const patientCount = await db.patient.count();
   revalidatePath("/");
@@ -1262,6 +1277,7 @@ export async function setQueueVitals(
         });
         if (
           entry?.status !== "waiting" ||
+          !entry.arrivedAt ||
           revision !== entry.revision ||
           (entry.dayKey !== clinicDay() && entry.arrivedAt < clinicDayStart())
         )
@@ -1405,7 +1421,10 @@ export async function resetPatientLinks(patientId: string) {
 // not redirect, it hands back the URL). No plan token → a plain return-login.
 export async function startPatientGoogleAuth(
   planToken?: string,
+  queueLogin = false,
 ): Promise<{ url: string } | { error: string }> {
+  if (queueLogin && (queueLogin!==true || planToken || !portalEnabled())) return {error:"unavailable"};
+  if (!process.env.MEDSPACE_SUPABASE_URL || !process.env.MEDSPACE_SUPABASE_PUBLISHABLE_KEY) return {error:"unavailable"};
   let bind: string | null = null;
   if (planToken) {
     const link = await readPatientLink(planToken);
@@ -1432,8 +1451,15 @@ export async function startPatientGoogleAuth(
   });
   if (error || !data?.url) return { error: "unavailable" };
 
+  const jar=await cookies();
+  jar.delete("medspace_queue_login");
+  jar.delete("medspace_bind");
+  jar.delete("medspace_choose");
+  if (queueLogin) {
+    jar.set("medspace_queue_login","queue",{httpOnly:true,path:"/",sameSite:"lax",
+      secure:process.env.NODE_ENV==="production",maxAge:600});
+  }
   if (bind) {
-    const jar = await cookies();
     jar.set("medspace_bind", bind, {
       httpOnly: true,
       sameSite: "lax", // the return from accounts.google.com is cross-site; strict would drop it
@@ -1483,6 +1509,7 @@ export async function selectPatientForSession(patientId: string) {
 
 export async function patientSignOut() {
   await clearPatientSession();
+  await clearQueueSession();
   redirect("/welcome/patient");
 }
 

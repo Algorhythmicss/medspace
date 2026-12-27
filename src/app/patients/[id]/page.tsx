@@ -1,4 +1,5 @@
 import Link from "next/link";
+import AttendedVisit from "@/components/live/AttendedVisit";
 import { notFound } from "next/navigation";
 import {
   ChevronLeft,
@@ -150,6 +151,7 @@ export default async function PatientChart({
           Edit details
         </Link>
       </header>
+      <AttendedVisit patientId={id} chart />
 
       <Briefing
         card={card}

@@ -4,6 +4,9 @@ import { ChevronLeft, MessageCircle, Phone } from "lucide-react";
 import { ArtBand } from "@/components/Art";
 import OpenMyPlan from "@/components/OpenMyPlan";
 import ContinueWithGoogle from "@/components/ContinueWithGoogle";
+import { inviteQueueEnabled } from "@/lib/queue-engine";
+import { portalUrl } from "@/lib/queue-portal";
+import { QrCode, ChevronRight } from "lucide-react";
 import { db } from "@/lib/db";
 import { waLink, telLink } from "@/lib/phone";
 
@@ -34,6 +37,12 @@ export default async function PatientEntry({
         <span className="t-cap">Back</span>
       </Link>
 
+      {inviteQueueEnabled() && <Link href={portalUrl()} className="card mb-4 flex items-center gap-3 p-4">
+        <span className="rounded-2xl bg-perisoft p-3 text-peri"><QrCode aria-hidden size={25}/></span>
+        <div className="flex-1"><h2 className="t-head">My clinics &amp; queue</h2>
+          <p className="t-cap mt-1 text-ink2">Join by invite, book a place or show your ID.</p></div>
+        <ChevronRight className="text-peri" aria-hidden size={20}/>
+      </Link>}
       <div className="relative mb-6 overflow-hidden rounded-[26px] shadow-[var(--lift-lg)]">
         <ArtBand name="discharge" height="h-[186px]" priority />
         <div className="absolute inset-0 bg-gradient-to-t from-[rgba(70,79,150,0.92)] via-[rgba(70,79,150,0.4)] to-transparent" />

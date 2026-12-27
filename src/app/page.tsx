@@ -21,6 +21,7 @@ import { latestVisitPerPatient } from "@/lib/recentVisits";
 import { assessmentEnabled } from "@/lib/assessment-server";
 import { liveClinicEnabled } from "@/lib/live-clinic-server";
 import LiveQueue from "@/components/live/LiveQueue";
+import { istMinute } from "@/lib/queue-model";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -158,7 +159,7 @@ export default async function Home() {
         <div className="absolute inset-0 bg-gradient-to-r from-[rgba(70,79,150,0.82)] via-[rgba(70,79,150,0.45)] to-transparent" />
         <div className="absolute inset-0 flex items-end justify-between gap-3 p-5">
           <div className="min-w-0">
-            <p className="t-cap font-medium text-periink2">{greeting(now.getHours())}</p>
+            <p className="t-cap font-medium text-periink2">{greeting(Math.floor(istMinute(now) / 60))}</p>
             <h1 className="t-title text-white">{shortName ?? "Today"}</h1>
           </div>
           <div className="lg:hidden">
@@ -170,7 +171,7 @@ export default async function Home() {
       <SearchBox />
 
       <div className="lg:mt-6 lg:grid lg:grid-cols-12 lg:items-start lg:gap-6">
-      <div className="lg:col-span-5 lg:space-y-6">
+      <div className={liveEnabled?"min-w-0 lg:col-span-7 lg:space-y-6":"lg:col-span-5 lg:space-y-6"}>
       {/* Who is physically here right now — front-desk queue, most immediate. */}
       {liveEnabled ? <div className="mt-5 lg:mt-0"><LiveQueue role="doctor" /></div> : null}
       {inClinic.length > 0 && (
@@ -185,6 +186,7 @@ export default async function Home() {
           </div>
           <div className="card rows overflow-hidden">
             {inClinic.map((e, i) => {
+              if (!e.patient || !e.arrivedAt) return null;
               const pendingAssessments = e.patient._count?.initialAssessments ?? 0;
               const vitalsReady =
                 e.bpSys != null ||
@@ -291,7 +293,7 @@ export default async function Home() {
 
       </div>
 
-      <section className="mt-6 lg:col-span-7 lg:mt-0">
+      <section className={liveEnabled?"mt-6 min-w-0 lg:col-span-5 lg:mt-0":"mt-6 lg:col-span-7 lg:mt-0"}>
         <h2 className="label mb-2 px-1">Recently seen</h2>
         <div className="card rows overflow-hidden">
           {recentPatients.map(({ patient: p, visitDate }) => (

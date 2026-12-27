@@ -1,5 +1,15 @@
 # MedSpace workflows
 
+## Live queue · 27 December 2026
+
+1. The doctor sets starting minutes, confirms days, hours and capacity, enables booking, and gives existing patients the invite.
+2. The patient signs in with Google at My clinics, confirms the clinic and joins once. They choose today or tomorrow and get a number.
+3. Reception scans My ID, enters the ID or confirms arrival on an expected booking. Verify any existing file before linking. Anyone can also attend without an account through manual search or registration.
+4. Reception can hold, restore or move a waiting person with a reason. Only arrived people can be called. The permanent ID and a number for one queue day have different purposes.
+5. The doctor opens a consultation or starts after calling. Saving ends that visit. A confirmed switch ends the timed queue visit and starts the next. It creates no clinical note automatically.
+
+The care-plan and follow-up steps below continue to apply. See [the queue guide](INVITE_QUEUE.md).
+
 ## Original app live journey — 3 November 2026
 
 1. Reception finds or registers the patient, confirms shared-phone duplicates, checks them in, records permitted vitals and shares their queue-only QR/link.

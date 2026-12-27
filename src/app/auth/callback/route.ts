@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { supabaseForAuth } from "@/lib/supabase";
 import { readBindToken, createChooserToken } from "@/lib/patientLink";
 import { bindIdentity, patientsForIdentity, touchIdentity } from "@/lib/patientAccess";
-import { setPatientSession } from "@/lib/session";
+import { openQueueSession, clearQueueSession, portalEnabled } from "@/lib/queue-portal";
+import { clearPatientSession, setPatientSession } from "@/lib/session";
 import { siteUrl } from "@/lib/siteUrl";
 
 // Where Google returns the patient. Reachable without the clinic passcode by
@@ -20,8 +21,11 @@ export async function GET(req: NextRequest) {
     return res;
   };
 
+  const queueLogin = jar.get("medspace_queue_login")?.value==="queue";
+  jar.delete("medspace_queue_login");
+  const errorPath=queueLogin?"/welcome/queue?e=login":"/welcome/patient?e=nolink";
   const code = req.nextUrl.searchParams.get("code");
-  if (!code) return finish("/welcome/patient?e=nolink");
+  if (!code) return finish(errorPath);
 
   const { supabase, authHeaders } = await supabaseForAuth();
 
@@ -29,7 +33,7 @@ export async function GET(req: NextRequest) {
   // the start action wrote as a cookie, and issues a session we immediately
   // discard — Supabase is only ever asked "who is this Google user".
   const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-  if (error || !data?.session) return finish("/welcome/patient?e=nolink", authHeaders);
+  if (error || !data?.session) return finish(errorPath, authHeaders);
 
   const sub = data.session.user.id; // stable Supabase user id, not email/metadata
   const email = data.session.user.email ?? null;
@@ -42,6 +46,14 @@ export async function GET(req: NextRequest) {
 
   const bind = await readBindToken(jar.get("medspace_bind")?.value ?? "");
   jar.delete("medspace_bind");
+
+  if (queueLogin) {
+    if (!portalEnabled() || bind) return finish(errorPath,authHeaders);
+    await clearPatientSession();
+    await openQueueSession(sub);
+    return finish("/welcome/queue",authHeaders);
+  }
+  await clearQueueSession();
 
   // First-time bind: the caller held a valid plan link, so they've proved they
   // are this patient — record the (pending) binding and sign them in now. The

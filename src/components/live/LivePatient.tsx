@@ -199,9 +199,11 @@ export default function LivePatient({
             ? "Your visit is complete"
             : entry?.status === "cancelled"
               ? "This arrival was removed from the queue"
-              : entry
-                ? "You’re checked in"
-                : "You’re not in today’s queue";
+              : queue?.held
+                ? "Your place is on hold. Please speak to reception."
+                : entry
+                  ? "You’re checked in"
+                  : "You’re not in today’s queue";
   return (
     <div className="my-5 space-y-4">
       <section className="card p-4" aria-labelledby="patient-queue-heading">

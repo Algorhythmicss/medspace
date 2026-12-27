@@ -393,15 +393,16 @@ async function main() {
     .getByRole("button", { name: "Register & check in", exact: true })
     .click();
   await staffPage
-    .getByText(
-      "Registered and checked in. Their queue number is shown below.",
-      { exact: true },
-    )
+    .getByText(/^Registered and checked in · #\d+$/)
     .waitFor();
   const registered = await db.patient.findFirstOrThrow({
     where: { name: "SYNTHETIC browser registration" },
   });
   patients.push(registered.id);
+  const ticketNumber=await db.queueEntry.findFirstOrThrow({
+    where:{patientId:registered.id,status:"waiting"},select:{number:true},
+  });
+  await staffPage.getByText("Registered and checked in · #"+ticketNumber.number,{exact:true}).waitFor();
   pass(
     "new registration creates one patient/arrival, while a reused phone requires an explicit family-member check",
   );

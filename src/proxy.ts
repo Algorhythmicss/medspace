@@ -21,6 +21,8 @@ export async function proxy(req: NextRequest) {
     pathname.startsWith("/auth/") ||
     pathname === "/api/patient/assessment" ||
     pathname === "/api/live" ||
+    pathname === "/api/live/portal" ||
+    pathname === "/api/live/lookup" ||
     pathname === "/api/live/ticket" ||
     pathname === "/api/live/photos" ||
     pathname === "/api/live/audio" ||

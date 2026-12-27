@@ -20,9 +20,11 @@ function GoogleMark({ className }: { className?: string }) {
 
 export default function ContinueWithGoogle({
   planToken,
+  queueLogin = false,
   lang = "en",
 }: {
   planToken?: string;
+  queueLogin?: boolean;
   lang?: "en" | "hi";
 }) {
   const [busy, setBusy] = useState(false);
@@ -31,7 +33,7 @@ export default function ContinueWithGoogle({
   async function go() {
     setBusy(true);
     setError(null);
-    const res = await startPatientGoogleAuth(planToken);
+    const res = await startPatientGoogleAuth(planToken, queueLogin).catch(()=>({error:"unavailable"}));
     if ("url" in res) {
       window.location.assign(res.url);
       return; // leaving the page; keep the button in its busy state
@@ -61,7 +63,7 @@ export default function ContinueWithGoogle({
             : "Continue with Google"}
       </button>
       <p className="t-micro mt-2 px-1 text-ink3">
-        {lang === "hi"
+        {queueLogin ? "Use your own Google account. Your care plan stays separate." : lang === "hi"
           ? "Google केवल अगली बार पहचान के लिए आपका अकाउंट और ईमेल बताता है। क्लिनिक इस जोड़ को मंज़ूर करता है; MedSpace आपका Drive या contacts नहीं पढ़ता।"
           : "Google only confirms your account and email for future access. The clinic must approve the link; MedSpace does not read your Drive or contacts."}
       </p>

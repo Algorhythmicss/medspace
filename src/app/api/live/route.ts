@@ -8,7 +8,14 @@ import {
   queueMutation,
 } from "@/lib/live-clinic-server";
 import { hasClinicSession, hasStaffSession } from "@/lib/session";
-import { boundedJson, liveFailure, liveJson } from "@/lib/live-http";
+import { db } from "@/lib/db";
+import { boardVersion } from "@/lib/queue-model";
+import {
+  boundedJson,
+  liveFailure,
+  liveHeaders,
+  liveJson,
+} from "@/lib/live-http";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
@@ -35,6 +42,15 @@ export async function GET(request: Request) {
         "expired",
         "Sign in again or ask the clinic for a new care link.",
       );
+    const version = request.headers.get("x-queue-version");
+    if (actor.kind !== "patient" && version) {
+      const settings = await db.clinicLiveSettings.findUnique({
+        where: { id: "clinic" },
+        select: { revision: true },
+      });
+      if (version === boardVersion(settings?.revision ?? 0, new Date()))
+        return new Response(null, { status: 204, headers: liveHeaders });
+    }
     return liveJson(await liveSnapshot(actor));
   } catch (error) {
     return liveFailure(error);

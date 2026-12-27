@@ -1,6 +1,16 @@
 "use client";
 import { useState } from "react";
-import { ChevronRight, Copy, QrCode } from "lucide-react";
+import {
+  ArrowUp,
+  ArrowDown,
+  Pause,
+  RotateCcw,
+  ArrowDownUp,
+  X,
+  ChevronRight,
+  Copy,
+  QrCode,
+} from "lucide-react";
 import { copyText } from "@/lib/clipboard";
 import {
   cleanCode,
@@ -495,6 +505,8 @@ export function OpeningHours({
 }
 
 export function ChangeOrder({
+  editing,
+  edit,
   entry,
   position,
   total,
@@ -503,46 +515,167 @@ export function ChangeOrder({
   mutate,
   disabled,
 }: {
+  editing: boolean;
+  edit: (open: boolean) => void;
   entry: QueueItem;
   position: number;
   total: number;
   today: boolean;
   revision: number;
 } & Controls) {
-  if (!entry.dayKey || (!today && total < 2)) return null;
+  const [target, setTarget] = useState(position);
+  const held = Boolean(entry.heldAt);
+  const canMove = !held && total > 1;
+  const [saving, setSaving] = useState(false);
+  if (!entry.dayKey)
+    return <p className="p-3 text-ink2">Check in at reception first.</p>;
   return (
-    <details className="mt-2">
-      <summary className="t-cap cursor-pointer py-2 font-semibold text-peri">
-        {entry.heldAt ? "Restore to line" : "Change order"}
-      </summary>
-      <form
-        key={position}
-        className="mt-1 flex flex-wrap items-end gap-2 rounded-2xl bg-sunk p-3"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const form = e.currentTarget,
-            fields = new FormData(form);
-          const action =
-            (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ??
-            "move";
-          const result = await mutate(action, {
+    <form
+      aria-label={`Adjust ${entry.name}`}
+      className="card p-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (disabled || saving) return;
+        const form = e.currentTarget;
+        const kind =
+          (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ??
+          "move";
+        if (
+          kind === "move" &&
+          (!canMove ||
+            target === position ||
+            !Number.isInteger(target) ||
+            target < 1 ||
+            target > total)
+        )
+          return;
+        const fields = new FormData(form);
+        setSaving(true);
+        try {
+          const result = await mutate(kind, {
             entryId: entry.id,
             revision: entry.revision,
             queueRevision: revision,
-            position: Number(fields.get("position")),
+            position: target,
             reason: fields.get("reason"),
           });
-          const details = form.closest("details");
-          if (result && details) details.open = false;
-        }}
-      >
-        <label className="t-cap w-full">
-          Reason
+          if (result) edit(false);
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          disabled={disabled}
+          aria-expanded={editing}
+          onClick={() => {
+            setTarget(position);
+            edit(!editing);
+          }}
+        >
+          <span
+            className="queue-step t-head"
+            aria-label={held ? "On hold" : `Position ${position}`}
+          >
+            {held ? <Pause size={17} /> : position}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="t-head block break-words">{entry.name}</span>
+            <span className="t-cap block text-ink2">
+              #{entry.number} ·{" "}
+              {held ? "On hold" : entry.arrivedAt ? "Checked in" : "Expected"}
+            </span>
+          </span>
+          {editing ? (
+            <X aria-hidden size={18} />
+          ) : held ? (
+            <RotateCcw aria-hidden size={18} />
+          ) : (
+            <ArrowDownUp aria-hidden size={18} />
+          )}
+        </button>
+        {!editing && canMove && (
+          <div className="flex gap-1">
+            <button
+              type="button"
+              className="queue-step"
+              aria-label="Move earlier"
+              disabled={disabled || position === 1}
+              onClick={() => {
+                setTarget(position - 1);
+                edit(true);
+              }}
+            >
+              <ArrowUp size={18} />
+            </button>
+            <button
+              type="button"
+              className="queue-step"
+              aria-label="Move later"
+              disabled={disabled || position === total}
+              onClick={() => {
+                setTarget(position + 1);
+                edit(true);
+              }}
+            >
+              <ArrowDown size={18} />
+            </button>
+          </div>
+        )}
+      </div>
+      {editing && (
+        <fieldset
+          disabled={disabled || saving}
+          className="mt-3 flex min-w-0 flex-wrap items-center gap-2"
+        >
+          {canMove && (
+            <div className="flex w-full flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="queue-step"
+                aria-label="Move earlier"
+                disabled={target <= 1}
+                onClick={() => setTarget(Math.max(1, target - 1))}
+              >
+                <ArrowUp size={19} />
+              </button>
+              <input
+                aria-label="Waiting position"
+                className="field min-w-0 flex-1 text-center font-semibold"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={total}
+                value={target || ""}
+                onChange={(e) => setTarget(Number(e.target.value))}
+              />
+              <button
+                type="button"
+                className="queue-step"
+                aria-label="Move later"
+                disabled={target >= total}
+                onClick={() => setTarget(Math.min(total, target + 1))}
+              >
+                <ArrowDown size={19} />
+              </button>
+              <button
+                className="btn btn-primary"
+                value="move"
+                disabled={position === target || !target}
+              >
+                Move
+              </button>
+            </div>
+          )}
           <select
-            className="field mt-1 w-full"
+            aria-label="Reason"
             name="reason"
-            defaultValue={entry.heldAt ? "Patient returned" : ""}
             required
+            defaultValue={held ? "Patient returned" : ""}
+            className="field w-full min-w-0 flex-auto"
           >
             <option value="" disabled>
               Choose a reason
@@ -557,44 +690,22 @@ export function ChangeOrder({
               <option key={r}>{r}</option>
             ))}
           </select>
-        </label>
-        {!entry.heldAt && total > 1 && (
-          <>
-            <label className="t-cap">
-              Waiting position
-              <input
-                className="field mt-1 block w-24"
-                type="number"
-                name="position"
-                min={1}
-                max={total}
-                defaultValue={position}
-                required
-              />
-            </label>
+          {today && (
             <button
-              disabled={disabled}
-              className="btn btn-primary"
-              value="move"
+              className="queue-action w-full"
+              value={held ? "restore" : "hold"}
             >
-              Move
+              {held ? <RotateCcw size={16} /> : <Pause size={16} />}
+              {held ? "Restore at end" : "Put on hold"}
             </button>
-          </>
-        )}
-        {today && (
-          <button
-            disabled={disabled}
-            className="btn bg-white text-peri"
-            value={entry.heldAt ? "restore" : "hold"}
-          >
-            {entry.heldAt ? "Restore at end" : "Put on hold"}
-          </button>
-        )}
-        <p className="t-micro w-full text-ink3">
-          Ticket number stays the same. Held patients keep their booking and
-          wait outside the active line.
-        </p>
-      </form>
-    </details>
+          )}
+          {saving && (
+            <p role="status" className="t-cap text-peri">
+              Saving change…
+            </p>
+          )}
+        </fieldset>
+      )}
+    </form>
   );
 }

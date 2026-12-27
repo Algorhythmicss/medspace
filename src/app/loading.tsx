@@ -6,6 +6,7 @@
 export default function Loading() {
   return (
     <div className="pt-5 lg:pt-8" aria-busy="true" aria-label="Loading">
+      <div className="t-cap mb-4 flex items-center gap-2 font-semibold text-peri" role="status"><span className="queue-spinner" aria-hidden/>Loading MedSpace…</div>
       <div className="skeleton h-[156px] w-full rounded-[26px] lg:h-[184px]" />
       <div className="skeleton mt-5 h-[52px] w-full rounded-2xl" />
       <div className="mt-6 space-y-3">

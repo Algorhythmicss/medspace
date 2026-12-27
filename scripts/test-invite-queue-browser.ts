@@ -32,7 +32,7 @@ const pass = (s: string) => {
   console.log("PASS", s);
 };
 const challenge = new Map<string, string>();
-const subject = randomUUID();
+let subject = randomUUID();
 let exchanges = 0;
 const identity = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", auth);
@@ -336,25 +336,31 @@ async function test() {
   await dr.getByRole("button", btn("Scan patient QR")).waitFor();
   await dr.getByText("Check in a patient", { exact: true }).click();
   await desk.getByRole("button", btn("Scan patient QR")).waitFor();
-  await patient.getByRole("link", { name: /My clinics/ }).click();
-  await patient.getByText("My clinics", { exact: true }).waitFor();
+  await patient.getByRole("heading", btn("My clinics & care plan")).waitFor();
+  await patient.getByRole("button", btn("Scan clinic QR")).waitFor();
+  await patient
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles({
+      name: "invite.png",
+      mimeType: "image/png",
+      buffer: inviteImage,
+    });
+  await patient.getByText("Your clinic invite", { exact: true }).waitFor();
+  assert(!patient.url().includes("#"));
+  pass(
+    "the patient home scanner accepts a clinic QR before Google sign-in and strips the fragment",
+  );
   pass(
     "doctor publishes a private invite and schedule, scanner is prominent on desk and tucked away on doctor",
   );
-  await patient.goto(url);
+  await patient.reload();
   await patient.getByText("Your clinic invite", { exact: true }).waitFor();
   assert(!patient.url().includes("#"));
   await patient.screenshot({
     path: resolve(folder, "start.png"),
     fullPage: true,
   });
-  await patient.getByRole("button", btn("Continue with Google")).click();
-  await patient.getByRole("button", btn("Check invite")).waitFor();
-  assert.equal(exchanges, 1);
-  assert.equal(
-    await patient.getByLabel("Clinic code or link").inputValue(),
-    new URL(url).hash.slice(1),
-  );
   // A slow preview must not let a second pasted code silently change the
   // destination of the profile shown on the confirmation screen.
   let allowPreview!: () => void;
@@ -369,8 +375,13 @@ async function test() {
     },
     { times: 1 },
   );
-  await patient.getByRole("button", btn("Check invite")).click();
-  await patient.getByRole("button", btn("Please wait…")).waitFor();
+  await patient.getByRole("button", btn("Continue with Google")).click();
+  await patient.getByRole("button", btn("Finding clinic…")).waitFor();
+  assert.equal(exchanges, 1);
+  assert.equal(
+    await patient.getByLabel("Clinic code or link").inputValue(),
+    new URL(url).hash.slice(1),
+  );
   const codeInput = patient.getByLabel("Clinic code or link");
   const editable = await codeInput.isEditable();
   if (editable) await codeInput.fill(cityInvite.code);
@@ -382,6 +393,18 @@ async function test() {
     fullPage: true,
   });
   await patient.getByText("Neem Family Clinic", { exact: true }).waitFor();
+  let releaseBoard!: () => void;
+  const loadingBoard = new Promise<void>((resolve) => {
+    releaseBoard = resolve;
+  });
+  await patient.route(
+    "**/api/live/portal?clinic=HOME",
+    async (route: { continue: () => Promise<void> }) => {
+      await loadingBoard;
+      await route.continue();
+    },
+    { times: 1 },
+  );
   const confirmed = patient.waitForResponse(
     (response: {
       url: () => string;
@@ -402,7 +425,16 @@ async function test() {
   );
   assert.equal(await second.queueMember.count(), 0);
   assert.equal(editable, false, "Invite is locked until the preview finishes");
+  await patient.getByText("Loading queue…", { exact: true }).waitFor();
+  assert.equal(
+    await patient.getByRole("button", btn("Book for today")).count(),
+    0,
+  );
+  releaseBoard();
   await patient.getByRole("button", btn("Book for today")).waitFor();
+  pass(
+    "slow board shows a visible busy state until authoritative availability arrives",
+  );
   pass(
     "slow invite lookup cannot change which clinic receives the confirmed profile",
   );
@@ -537,20 +569,22 @@ async function test() {
     mimeType: "image/png",
     buffer: inviteImage,
   });
-  await patient.waitForFunction(
-    (code: string) =>
-      Array.from(document.querySelectorAll("input")).some(
-        (el) => el.value === code,
-      ),
-    new URL(url).hash.slice(1),
+  await patient.getByText("Checked in", { exact: true }).waitFor();
+  assert.equal(
+    await patient.getByRole("button", btn("Check invite")).count(),
+    0,
   );
-  pass(
-    "the clinic invite QR decodes on the patient phone into the same code as its invite link",
-  );
+  pass("an already joined clinic QR goes directly to the current queue");
+  await patient.getByRole("button", btn("Add clinic")).click();
   await patient
     .getByLabel("Clinic code or link")
     .fill(cityInvite.code.toLowerCase());
-  await patient.getByRole("button", btn("Check invite")).click();
+  await patient.getByText("Dr Isha Shah", { exact: true }).waitFor();
+  assert.equal(
+    await second.queueMember.count(),
+    0,
+    "no profile is sent until the new clinic is confirmed",
+  );
   await patient.getByRole("button", btn("Join clinic")).click();
   await patient.getByText("Dr Isha Shah", { exact: true }).waitFor();
   assert.equal(
@@ -660,13 +694,33 @@ async function test() {
   await desk.getByLabel("Patient name", { exact: true }).fill("Mira Roy");
   await desk.getByRole("button", btn("Register & check in")).click();
   const secondRow = desk.getByRole("listitem").filter({ hasText: "Mira Roy" });
-  await secondRow.getByText("Change order", { exact: true }).click();
+  await desk.getByRole("button", btn("Reorder")).click();
+  await secondRow.getByRole("button", btn("Move earlier")).click();
   await secondRow.getByLabel("Reason").selectOption("Patient request");
-  await secondRow.getByLabel("Waiting position").fill("1");
+  assert.equal(
+    await secondRow.getByLabel("Waiting position").inputValue(),
+    "1",
+  );
   await secondRow.getByRole("button", btn("Move")).click();
   await patient.getByText("1 ahead", { exact: true }).waitFor();
+  await desk.screenshot({
+    path: resolve(folder, "reorder.png"),
+    fullPage: true,
+  });
+  await desk.getByRole("button", btn("Done")).click();
   await patient.getByText("About 15 min", { exact: true }).waitFor();
   assert(!(await patient.locator("body").innerText()).includes("Mira Roy"));
+  const bar = patient.locator(".turn-path i");
+  assert.equal(await bar.count(), 1);
+  const widthBefore = await bar.getAttribute("style");
+  await patient.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(
+    await bar.evaluate(
+      (el: HTMLElement) => getComputedStyle(el, "::before").animationName,
+    ),
+    "none",
+  );
+  await patient.emulateMedia({ reducedMotion: "no-preference" });
   await patient.screenshot({
     path: resolve(folder, "queue.png"),
     fullPage: true,
@@ -679,13 +733,24 @@ async function test() {
     path: resolve(folder, "doctor-active.png"),
     fullPage: true,
   });
-  await secondRow.getByText("Change order", { exact: true }).click();
+  await desk.getByRole("button", btn("Reorder")).click();
+  await secondRow.getByRole("button", { name: /Mira Roy/ }).click();
   await secondRow.getByLabel("Reason").selectOption("Not here yet");
   await secondRow.getByRole("button", btn("Put on hold")).click();
   await patient.getByText("First in line", { exact: true }).waitFor();
-  await secondRow.getByText("Restore to line", { exact: true }).click();
+  assert.notEqual(
+    await bar.getAttribute("style"),
+    widthBefore,
+    "confirmed reorder should advance the patient indicator",
+  );
+  await secondRow
+    .getByText(/On hold/)
+    .first()
+    .waitFor();
+  await secondRow.getByRole("button", { name: /Mira Roy/ }).click();
   await secondRow.getByRole("button", btn("Restore at end")).click();
-  await secondRow.getByText("Change order", { exact: true }).waitFor();
+  await secondRow.getByRole("button", btn("Move earlier")).waitFor();
+  await desk.getByRole("button", btn("Done")).click();
   assert.equal(
     (await db.queueEntry.findUniqueOrThrow({ where: { id: before.id } }))
       .number,
@@ -706,6 +771,7 @@ async function test() {
   );
   await patient.context().setOffline(true);
   await patient.getByText(/Updates paused/).waitFor();
+  assert.equal(await bar.count(), 0);
   assert.equal(
     await patient.getByText("First in line", { exact: true }).count(),
     0,
@@ -825,6 +891,87 @@ async function test() {
   assert.equal(cleanCode(formatCode(account.publicId)), account.publicId);
   pass(
     "320px and 390px layouts fit, sign-out revokes the session and a later login restores both clinics and the same QR",
+  );
+  // A queue membership, even after a desk check-in, grants no record access.
+  const file = await db.patient.findFirstOrThrow({
+    where: { name: "Anaya Sen" },
+  });
+  const signIn = async (path: string) => {
+    await patient.goto(base + path);
+    await patient.getByRole("button", btn("Continue with Google")).click();
+  };
+  const signOut = async () => {
+    await patient.getByRole("button", { name: /Sign out/ }).click();
+    await patient.waitForURL(base + "/welcome/patient");
+  };
+  const goCare = () => patient.getByRole("link", btn("Care plan")).click();
+  const noCare = async () => {
+    const read = await patient.request.get(base + "/api/live?view=patient");
+    assert.equal(read.status(), 401);
+  };
+  await noCare();
+  await goCare();
+  await patient.getByText(/No approved plan/).waitFor();
+  await signOut();
+  const access = await db.patientAccess.create({
+    data: { patientId: file.id, providerUserId: subject, status: "pending" },
+  });
+  await signIn("/welcome/queue");
+  await patient.getByLabel("Choose a clinic").waitFor();
+  await noCare();
+  await signOut();
+  await db.patientAccess.update({
+    where: { id: access.id },
+    data: { status: "active" },
+  });
+  await signIn("/welcome/queue");
+  await patient.getByLabel("Choose a clinic").waitFor();
+  await goCare();
+  await patient.waitForURL(base + "/plan");
+  await patient.getByRole("heading", { name: /Anaya/ }).first().waitFor();
+  await patient.getByRole("link", btn("My clinics")).click();
+  await patient.getByLabel("Choose a clinic").waitFor();
+  assert.equal((await getBoard()).status(), 200);
+  await signOut();
+  await noCare();
+  await signIn("/welcome/patient");
+  await patient.waitForURL(base + "/plan");
+  assert.equal(
+    (await getBoard()).status(),
+    200,
+    "care sign-in must restore the very same queue identity",
+  );
+  await patient.getByRole("link", btn("My clinics")).click();
+  await patient.getByRole("button", btn("My ID")).click();
+  await patient
+    .getByText(formatCode(account.publicId), { exact: true })
+    .waitFor();
+  pass(
+    "one Google account restores approved care and the original queue ID in both directions, pending access stays closed",
+  );
+  await signOut();
+  const other = await db.patient.findFirstOrThrow({
+    where: { name: "Mira Roy" },
+  });
+  await db.patientAccess.create({
+    data: { patientId: other.id, providerUserId: subject, status: "active" },
+  });
+  await signIn("/welcome/queue");
+  await patient.getByLabel("Choose a clinic").waitFor();
+  await noCare();
+  await goCare();
+  await patient.waitForURL(base + "/welcome/patient/who");
+  await patient.getByRole("button", { name: /Anaya/ }).click();
+  await patient.waitForURL(base + "/plan");
+  assert.equal((await getBoard()).status(), 200);
+  await signOut();
+  subject = randomUUID(); // same synthetic email, different verified subject
+  await signIn("/welcome/queue");
+  await patient.getByLabel("Clinic code or link").waitFor();
+  await noCare();
+  assert.equal((await getBoard()).status(), 401);
+  pass(
+    "family chooser preserves the clinic account, another subject with the same email cannot inherit either identity",
   );
   assert.deepEqual(errors, []);
   console.log("ALL PASS", checks, "invite browser checks");

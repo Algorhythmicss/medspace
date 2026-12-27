@@ -520,7 +520,7 @@ async function main() {
   await patientContext.setOffline(false);
   await patientPage.evaluate(() => window.dispatchEvent(new Event("online")));
   await patientPage
-    .getByText("Updates every few seconds while this page is open.", {
+    .getByText("Live", {
       exact: true,
     })
     .waitFor();

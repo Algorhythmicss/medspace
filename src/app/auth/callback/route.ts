@@ -3,8 +3,16 @@ import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { supabaseForAuth } from "@/lib/supabase";
 import { readBindToken, createChooserToken } from "@/lib/patientLink";
-import { bindIdentity, patientsForIdentity, touchIdentity } from "@/lib/patientAccess";
-import { openQueueSession, clearQueueSession, portalEnabled } from "@/lib/queue-portal";
+import {
+  bindIdentity,
+  patientsForIdentity,
+  touchIdentity,
+} from "@/lib/patientAccess";
+import {
+  openQueueSession,
+  clearQueueSession,
+  portalEnabled,
+} from "@/lib/queue-portal";
 import { clearPatientSession, setPatientSession } from "@/lib/session";
 import { siteUrl } from "@/lib/siteUrl";
 
@@ -21,9 +29,11 @@ export async function GET(req: NextRequest) {
     return res;
   };
 
-  const queueLogin = jar.get("medspace_queue_login")?.value==="queue";
+  const queueLogin = jar.get("medspace_queue_login")?.value === "queue";
   jar.delete("medspace_queue_login");
-  const errorPath=queueLogin?"/welcome/queue?e=login":"/welcome/patient?e=nolink";
+  const errorPath = queueLogin
+    ? "/welcome/queue?e=login"
+    : "/welcome/patient?e=nolink";
   const code = req.nextUrl.searchParams.get("code");
   if (!code) return finish(errorPath);
 
@@ -47,13 +57,20 @@ export async function GET(req: NextRequest) {
   const bind = await readBindToken(jar.get("medspace_bind")?.value ?? "");
   jar.delete("medspace_bind");
 
-  if (queueLogin) {
-    if (!portalEnabled() || bind) return finish(errorPath,authHeaders);
-    await clearPatientSession();
-    await openQueueSession(sub);
-    return finish("/welcome/queue",authHeaders);
+  // Both entry points authenticate the same provider subject. Rotate the
+  // previous person's credentials before resolving the selected account.
+  // Only a valid plan link or an active Google binding can open a chart.
+  jar.delete("medspace_choose");
+  await clearPatientSession();
+  const portal = portalEnabled();
+  if (queueLogin && (!portal || bind)) {
+    await clearQueueSession();
+    return finish(errorPath, authHeaders);
   }
-  await clearQueueSession();
+  if (portal) await openQueueSession(sub);
+  else await clearQueueSession();
+  const destination = (care: string) =>
+    finish(queueLogin ? "/welcome/queue" : care, authHeaders);
 
   // First-time bind: the caller held a valid plan link, so they've proved they
   // are this patient — record the (pending) binding and sign them in now. The
@@ -73,19 +90,27 @@ export async function GET(req: NextRequest) {
 
   // Return login: resolve the Google account to its ACTIVE bindings.
   const matches = await patientsForIdentity(sub);
-  if (matches.length === 0) return finish("/welcome/patient?e=nolink", authHeaders);
+  if (matches.length === 0)
+    return destination(portal ? "/welcome/queue" : "/welcome/patient?e=nolink");
   if (matches.length === 1) {
     await setPatientSession(matches[0].id, matches[0].linkVersion);
     await touchIdentity(sub, matches[0].id);
-    return finish("/plan", authHeaders);
+    return destination("/plan");
   }
   // Several patients on one account → the chooser, carrying a signed list.
-  jar.set("medspace_choose", await createChooserToken(matches.map((m) => m.id), sub), {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: 600,
-  });
-  return finish("/welcome/patient/who", authHeaders);
+  jar.set(
+    "medspace_choose",
+    await createChooserToken(
+      matches.map((m) => m.id),
+      sub,
+    ),
+    {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 600,
+    },
+  );
+  return destination("/welcome/patient/who");
 }

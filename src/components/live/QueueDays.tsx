@@ -42,11 +42,15 @@ export function QueueDays({
               )}
             </span>
             <span className="t-cap mt-0.5 block">
-              {calendarDate(day.dayKey)}
+              {calendarDate(day.dayKey).split(", ").at(-1)}
             </span>
             <span className="t-micro mt-2 block font-medium">
-              {day.state === "later" ? "Can book" : dayStateLabel[day.state]} ·{" "}
-              {day.waiting} {i ? "booked" : "waiting"}
+              {day.state === "closed" && day.waiting > 0 && !i
+                ? "Booking closed"
+                : day.state === "later"
+                  ? "Can book"
+                  : dayStateLabel[day.state]}{" "}
+              · {i ? day.booked : day.waiting} {i ? "booked" : "waiting"}
             </span>
           </button>
         );

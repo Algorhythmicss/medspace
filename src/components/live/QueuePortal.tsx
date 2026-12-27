@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import PatientTabs from "./PatientTabs";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, Plus, QrCode, X } from "lucide-react";
 import { patientSignOut } from "@/app/actions";
 import { ArtBand } from "@/components/Art";
@@ -36,15 +37,17 @@ function Invite({
     [busy, setBusy] = useState(false);
   // A delayed scan or edit must never redirect a confirmed profile to a
   // different practice. Pin the exact code that produced the visible preview.
-  const code = clinic?.code ?? parseInvite(raw);
-  async function submit(values: FormData) {
-    if (busy) return;
+  const pending = useRef(false);
+  async function submit(values: FormData, previewCode?: string) {
+    const code = previewCode ?? clinic?.code ?? parseInvite(raw);
+    if (busy || pending.current) return;
     if (!code) {
       setError(
         "Enter the full clinic invite code or paste the link from reception.",
       );
       return;
     }
+    pending.current = true;
     setBusy(true);
     setError("");
     try {
@@ -69,15 +72,33 @@ function Invite({
         return;
       }
       if (clinic) onJoined(data, clinic.clinicKey);
+      else if (home.clinics.some((c) => c.clinicKey === data.clinicKey))
+        onJoined(home, data.clinicKey);
       else setClinic({ ...data, code });
     } catch {
       setError(
         "Couldn’t reach the clinic. Check your connection and try again.",
       );
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   }
+  // Scan, paste and the post-OAuth fragment all go straight to a verified
+  // preview. Sharing contact details with a new clinic still requires consent.
+  const entered = clinic ? "" : parseInvite(raw);
+  const previewed = useRef("");
+  useEffect(() => {
+    if (!entered) {
+      previewed.current = "";
+      return;
+    }
+    if (previewed.current === entered || pending.current) return;
+    previewed.current = entered;
+    void submit(new FormData(), entered);
+    // A rejected preview waits for explicit retry, never a render-driven loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entered]);
   return (
     <section className="card p-5" aria-labelledby="invite-title">
       <header className="mb-3 flex items-center justify-between gap-2">
@@ -96,6 +117,24 @@ function Invite({
           </button>
         )}
       </header>
+      {!clinic && (
+        <div className="mb-4">
+          <ScanCode
+            label="Scan clinic QR"
+            disabled={busy}
+            onRead={(value) => {
+              const invite = parseInvite(value);
+              if (pending.current) return;
+              setRaw(formatCode(invite));
+              setError(
+                invite
+                  ? ""
+                  : "Scan a clinic invitation. A patient ID is for check-in.",
+              );
+            }}
+          />
+        </div>
+      )}
       <form
         className="space-y-4"
         onSubmit={(e) => {
@@ -151,7 +190,7 @@ function Invite({
         ) : (
           <>
             <p className="t-cap text-ink2">
-              Use the invite your doctor shared. You only need it once.
+              Scan the QR at reception or enter your code.
             </p>
             <label className="t-cap block font-medium">
               Clinic code or link
@@ -164,6 +203,12 @@ function Invite({
                 autoCapitalize="characters"
                 autoComplete="off"
                 placeholder="XXXX-XXXX-XXXX-XXXX"
+                onBlur={() => {
+                  if (raw.trim() && !entered)
+                    setError(
+                      "Enter the full 16-character clinic code or link.",
+                    );
+                }}
                 onChange={(e) => {
                   setRaw(e.target.value);
                   setError("");
@@ -179,9 +224,22 @@ function Invite({
         )}
         <button
           disabled={busy}
-          className="btn btn-primary w-full disabled:opacity-50"
+          hidden={!clinic && !error && !busy}
+          className={
+            !clinic && !error && !busy
+              ? "hidden"
+              : "btn btn-primary w-full disabled:opacity-50"
+          }
         >
-          {busy ? "Please wait…" : clinic ? "Join clinic" : "Check invite"}
+          {busy
+            ? clinic
+              ? "Joining…"
+              : "Finding clinic…"
+            : clinic
+              ? "Join clinic"
+              : error
+                ? "Try again"
+                : "Continue"}
         </button>
         {clinic && (
           <button
@@ -189,6 +247,7 @@ function Invite({
             disabled={busy}
             className="t-cap w-full py-2 text-peri"
             onClick={() => {
+              setRaw("");
               setClinic(null);
               setError("");
             }}
@@ -197,23 +256,6 @@ function Invite({
           </button>
         )}
       </form>
-      {!clinic && (
-        <div className="mt-4 border-t border-hairline pt-4">
-          <ScanCode
-            label="Scan clinic QR"
-            disabled={busy}
-            onRead={(value) => {
-              const invite = parseInvite(value);
-              setRaw(formatCode(invite));
-              setError(
-                invite
-                  ? ""
-                  : "Scan a clinic invitation. A patient ID is for check-in.",
-              );
-            }}
-          />
-        </div>
-      )}
     </section>
   );
 }
@@ -315,16 +357,11 @@ export default function QueuePortal({
     );
   const current = home.clinics.find((c) => c.clinicKey === selected);
   return (
-    <div className="queue-surface space-y-4 py-5">
+    <div className="queue-surface space-y-3 py-4">
+      <PatientTabs />
       <header className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <Link
-            href="/welcome/patient"
-            className="t-cap mb-1 inline-flex items-center gap-1 text-ink3"
-          >
-            <ArrowLeft size={16} /> Patient home
-          </Link>
-          <h1 className="t-title">My clinics</h1>
+          <h1 className="t-title break-words">{home.name || "My clinics"}</h1>
         </div>
         {home.name && (
           <button
@@ -378,9 +415,7 @@ export default function QueuePortal({
               />
             </label>
           ) : (
-            <span className="t-cap min-w-0 flex-1 truncate text-ink2">
-              {home.name}
-            </span>
+            <span className="label">Your clinic</span>
           )}
           <button
             className="t-cap inline-flex min-h-11 items-center gap-1 font-semibold text-peri"
@@ -416,6 +451,7 @@ export default function QueuePortal({
           key={current.clinicKey}
           connection={current}
           view={view}
+          multiple={home.clinics.length > 1}
           showId={() => {
             setShowId(true);
             window.scrollTo({ top: 0, behavior: "smooth" });

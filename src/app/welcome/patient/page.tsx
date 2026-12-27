@@ -1,3 +1,11 @@
+import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { readChooserToken } from "@/lib/patientLink";
+import { readPatientSession } from "@/lib/session";
+import { queueAccount, portalEnabled, portalUrl } from "@/lib/queue-portal";
+import GuestInvite from "@/components/live/GuestInvite";
+import PatientTabs from "@/components/live/PatientTabs";
+import PatientSignOut from "@/components/PatientSignOut";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { ChevronLeft, MessageCircle, Phone } from "lucide-react";
@@ -5,7 +13,7 @@ import { ArtBand } from "@/components/Art";
 import OpenMyPlan from "@/components/OpenMyPlan";
 import ContinueWithGoogle from "@/components/ContinueWithGoogle";
 import { inviteQueueEnabled } from "@/lib/queue-engine";
-import { portalUrl } from "@/lib/queue-portal";
+
 import { QrCode, ChevronRight } from "lucide-react";
 import { db } from "@/lib/db";
 import { waLink, telLink } from "@/lib/phone";
@@ -20,10 +28,33 @@ export const metadata: Metadata = {
 export default async function PatientEntry({
   searchParams,
 }: {
-  searchParams: Promise<{ e?: string }>;
+  searchParams: Promise<{ e?: string; care?: string }>;
 }) {
-  const { e } = await searchParams;
-  const clinic = await db.clinic.findUnique({ where: { id: "clinic" } }).catch(() => null);
+  const { e, care } = await searchParams;
+  const portal = portalEnabled();
+  const [account, session, jar] = await Promise.all([
+    queueAccount(),
+    readPatientSession(),
+    cookies(),
+  ]);
+  if (account && !care && !e) redirect("/welcome/queue");
+  if (!e && session && portal) {
+    const patient = await db.patient.findUnique({
+      where: { id: session.p },
+      select: { linkVersion: true },
+    });
+    if (patient?.linkVersion === session.v) redirect("/plan");
+  }
+  if (
+    account &&
+    !e &&
+    care &&
+    (await readChooserToken(jar.get("medspace_choose")?.value ?? ""))
+  )
+    redirect("/welcome/patient/who");
+  const clinic = await db.clinic
+    .findUnique({ where: { id: "clinic" } })
+    .catch(() => null);
   const waHref = waLink(clinic?.phone);
   const telHref = telLink(clinic?.phone);
 
@@ -37,19 +68,39 @@ export default async function PatientEntry({
         <span className="t-cap">Back</span>
       </Link>
 
-      {inviteQueueEnabled() && <Link href={portalUrl()} className="card mb-4 flex items-center gap-3 p-4">
-        <span className="rounded-2xl bg-perisoft p-3 text-peri"><QrCode aria-hidden size={25}/></span>
-        <div className="flex-1"><h2 className="t-head">My clinics &amp; queue</h2>
-          <p className="t-cap mt-1 text-ink2">Join by invite, book a place or show your ID.</p></div>
-        <ChevronRight className="text-peri" aria-hidden size={20}/>
-      </Link>}
-      <div className="relative mb-6 overflow-hidden rounded-[26px] shadow-[var(--lift-lg)]">
+      {account ? (
+        <PatientTabs care />
+      ) : (
+        !portal &&
+        inviteQueueEnabled() && (
+          <Link
+            href={portalUrl()}
+            className="card mb-4 flex items-center gap-3 p-4"
+          >
+            <span className="rounded-2xl bg-perisoft p-3 text-peri">
+              <QrCode aria-hidden size={25} />
+            </span>
+            <div className="flex-1">
+              <h2 className="t-head">My clinics &amp; queue</h2>
+              <p className="t-cap mt-1 text-ink2">
+                Join by invite, book a place or show your ID.
+              </p>
+            </div>
+            <ChevronRight className="text-peri" aria-hidden size={20} />
+          </Link>
+        )
+      )}
+      <div className="relative my-4 overflow-hidden rounded-[26px] shadow-[var(--lift-lg)]">
         <ArtBand name="discharge" height="h-[186px]" priority />
         <div className="absolute inset-0 bg-gradient-to-t from-[rgba(70,79,150,0.92)] via-[rgba(70,79,150,0.4)] to-transparent" />
         <div className="absolute inset-x-0 bottom-0 p-5">
-          <h1 className="t-title text-white">Your care plan</h1>
+          <h1 className="t-title text-white">
+            {portal && !account ? "My clinics & care plan" : "Your care plan"}
+          </h1>
           <p className="t-cap mt-1 text-periink2">
-            Medicines, tests and your next visit — always up to date
+            {portal && !account
+              ? "Your bookings, prescriptions and follow-ups"
+              : "Medicines, tests and your next visit"}
           </p>
         </div>
       </div>
@@ -60,37 +111,46 @@ export default async function PatientEntry({
       {e === "nolink" && (
         <div className="card mb-4 border border-[color:var(--butter)]/30 p-4">
           <p className="t-body text-ink2">
-            If your clinic has linked this account, your plan will open. Otherwise,
-            open the link from WhatsApp, or ask the clinic to send it.
+            If your clinic has linked this account, your plan will open.
+            Otherwise, open the link from WhatsApp, or ask the clinic to send
+            it.
           </p>
         </div>
       )}
 
-      {/* Returning patients lead — one tap and they're back in. */}
-      <div className="card p-5">
-        <p className="t-head">Been here before?</p>
-        <p className="t-body mt-1 text-ink2">
-          Sign in with the Google account you linked, and your plan opens on its own.
-        </p>
-        <div className="mt-4">
+      {account ? (
+        <section className="card p-5">
+          <p className="t-head">
+            Signed in{account.name ? ` as ${account.name}` : ""}
+          </p>
+          <p className="t-body mt-2 text-ink2">
+            No approved plan is open. Use the private link from your clinic, or
+            ask the doctor to approve your Google account.
+          </p>
+          <details className="mt-2">
+            <summary className="t-cap cursor-pointer py-3 font-semibold text-peri">
+              Already approved? Refresh sign-in
+            </summary>
+            <ContinueWithGoogle />
+          </details>
+          <PatientSignOut />
+        </section>
+      ) : (
+        <section className="card space-y-3 p-5">
+          <h2 className="t-head">
+            {portal ? "One account for your care" : "Open your plan"}
+          </h2>
           <ContinueWithGoogle />
-        </div>
-      </div>
-
-      {/* First visit / has the link. */}
-      <div className="card mt-4 p-5">
-        <p className="t-head">{clinic?.clinicName ?? "Your clinic"} sends you a private link</p>
-        <p className="t-body mt-1.5 text-ink2">
-          After each visit it arrives on WhatsApp. Tap it and your plan opens —
-          nothing to install. You can link Google from there so you won’t need
-          the link next time.
+        </section>
+      )}
+      {portal && !account && <GuestInvite />}
+      <section className="card mt-4 p-5">
+        <h2 className="t-head">Have a plan link?</h2>
+        <p className="t-cap mb-3 mt-1 text-ink2">
+          Paste the private link from {clinic?.clinicName ?? "your clinic"}.
         </p>
-
-        <div className="mt-4">
-          <p className="label mb-1.5">Already have the link?</p>
-          <OpenMyPlan />
-        </div>
-      </div>
+        <OpenMyPlan />
+      </section>
 
       {(waHref || telHref) && (
         <div className="card mt-4 p-5">

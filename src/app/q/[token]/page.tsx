@@ -15,8 +15,9 @@ export default async function QueueTicketPage({
 }) {
   if (!liveClinicEnabled()) notFound();
   const { token } = await params;
+  let initial;
   try {
-    await queueTicketSnapshot(token);
+    initial=await queueTicketSnapshot(token);
   } catch {
     notFound();
   }
@@ -33,6 +34,7 @@ export default async function QueueTicketPage({
         key={token}
         patientId="ticket"
         planToken={token}
+        initial={initial}
         ticketOnly
       />
       <p className="t-cap mt-4 text-ink3">

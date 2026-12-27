@@ -491,3 +491,67 @@ body {
     min-height: 40px;
   }
 }
+
+/* Shared patient navigation and live turn indicator. */
+@layer components {
+  .patient-tabs {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    background: #f1f2f8;
+    border-radius: 18px;
+    padding: 4px;
+    gap: 4px;
+  }
+  .patient-tabs a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    min-height: 46px;
+    border-radius: 14px;
+    font-size: .9rem;
+    font-weight: 650;
+    color: var(--ink-2);
+  }
+  .patient-tabs a[aria-current=page] {
+    background: white;
+    color: var(--peri-2);
+    box-shadow: 0 2px 7px #41477a14;
+  }
+  .wait-card {
+    --accent: #128454;
+    --deep: #095b3d;
+    --wash: #e7f8ed;
+    border-radius: var(--r);
+    background: linear-gradient(116deg, color-mix(in srgb, var(--wash), white 24%), var(--wash));
+    color: var(--deep);
+    border: 1px solid color-mix(in srgb,var(--accent) 16%,white);
+    padding: clamp(14px,4vw,22px);
+    font-size: .9rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .wait-card[data-tone=future] { --accent: var(--peri); --wash: var(--peri-soft); --deep: var(--peri-2); }
+  .wait-card[data-tone=pause], .wait-card[data-tone=offline] { --accent: var(--butter); --wash: var(--butter-soft); --deep: #754708; }
+  .wait-time {display:block; margin-top: 3px; font-size:clamp(1.35rem,6.8vw,2rem); font-weight:750; line-height:1.1; letter-spacing:-.04em; text-wrap:balance}
+  .wait-token {flex-shrink:0; text-align:center; border-radius:14px; background:#fffc; padding:10px 12px; box-shadow: 0 3px 8px #344b4108}
+  .wait-token b {display:block; font-size:1.7rem; line-height:1.1; letter-spacing:-.03em}
+  .turn-track {display:flex; align-items:center; gap:14px; padding:0 2px; margin-top:20px; height:28px}
+  .turn-path { flex:1; height:9px; border-radius:99px; background:#bce3cf; margin:0 9px 0 0 }
+  .turn-path i { display:block; height:100%; border-radius:inherit; background:var(--accent); position:relative; transition:width .7s var(--spring) }
+  .turn-path i span { position:absolute; top:50%; right:0; transform:translate(50%,-50%); display:grid; place-items:center; width:28px; height:28px; border-radius:100%; background:var(--accent); color:white; border:2px solid #fff; box-shadow:0 0 0 4px #1383511a }
+  .turn-path i::before { content:"";display:block; height:100%; border-radius:inherit; background:linear-gradient(105deg,transparent 38%,#9ff7c6aa 50%,transparent 62%) 100% 50% / 300% 100%; animation:turn-flow 2.6s linear infinite }
+  .queue-line[open] summary svg:last-child {transform:rotate(180deg)}
+  .queue-placeholder {padding:1rem; border-radius:var(--r); border:1px solid var(--hairline); background:var(--surface)}
+  .queue-spinner {display:inline-block; width:18px; height:18px; border-radius:50%; border:2px solid var(--peri-soft); border-top-color:var(--peri); animation:queue-spin .8s linear infinite}
+  .queue-toolbar { display:flex; justify-content:space-between; align-items:center; gap:.5rem; flex-wrap:wrap; padding:.55rem .1rem; position:sticky; top:0; z-index:3; background:#fffffff5; backdrop-filter:blur(12px) }
+  .queue-action {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;min-width:44px;padding:9px 14px;border-radius:14px;color:var(--peri-2);background:var(--peri-soft);font-weight:650;font-size:.9rem}
+  .queue-action[aria-pressed=true] {color:white;background:var(--peri-2)}
+  .queue-step { min-height:44px;min-width:44px;display:inline-grid;place-items:center;color:var(--peri-2);background:var(--peri-soft);border-radius:13px }
+  .queue-surface .queue-step:disabled {opacity:.4}
+}
+@keyframes turn-flow { to {background-position:0 50%} }
+@keyframes queue-spin { to {transform:rotate(1turn)} }
+@media (prefers-reduced-motion:reduce) {
+  .turn-path i::before, .queue-spinner, .skeleton {animation:none!important}
+  .turn-path i {transition:none!important}
+}

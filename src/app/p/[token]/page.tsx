@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+import { queueAccount } from "@/lib/queue-portal";
 import type { Metadata } from "next";
 import { after } from "next/server";
 import { headers } from "next/headers";
@@ -27,7 +30,10 @@ export default async function PatientView({
   const link = await readPatientLink(token);
   if (!link) notFound();
 
-  const { patient, clinic, assessments } = await loadPlanData(link.p);
+  const [{ patient, clinic, assessments }, account] = await Promise.all([
+    loadPlanData(link.p),
+    queueAccount(),
+  ]);
   // Reject a token minted before the doctor reset this patient's links, even
   // though its signature and expiry are still valid — this is the revocation.
   if (!patient || link.v !== patient.linkVersion) notFound();
@@ -40,7 +46,7 @@ export default async function PatientView({
   const mode = h.get("sec-fetch-mode");
   const isCrawler =
     /bot|crawler|spider|preview|facebookexternalhit|WhatsApp|Twitterbot|Slackbot|TelegramBot|LinkedInBot|Embedly|Google-InspectionTool|bingbot/i.test(
-      ua
+      ua,
     );
   if (!isCrawler && (mode == null || mode === "navigate")) {
     const firstOpen = patient.planFirstOpenedAt;
@@ -64,6 +70,29 @@ export default async function PatientView({
   // the doctor set on the record.
   const lang = toPlanLang(langParam ?? patient.language);
   return (
-    <PlanView patient={patient} clinic={clinic} assessments={assessments} signedIn={false} planToken={token} lang={lang} />
+    <>
+      {account && (
+        <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+          <Link
+            href="/welcome/queue"
+            prefetch={false}
+            className="t-cap inline-flex min-h-11 items-center gap-1 font-semibold text-peri"
+          >
+            <ArrowLeft size={17} /> My clinics
+          </Link>
+          <span className="t-cap text-ink2">
+            Shared plan · {patient.name.split(" ")[0]}
+          </span>
+        </div>
+      )}
+      <PlanView
+        patient={patient}
+        clinic={clinic}
+        assessments={assessments}
+        signedIn={false}
+        planToken={token}
+        lang={lang}
+      />
+    </>
   );
 }

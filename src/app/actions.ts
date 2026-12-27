@@ -1508,6 +1508,9 @@ export async function selectPatientForSession(patientId: string) {
 }
 
 export async function patientSignOut() {
+  const jar = await cookies();
+  jar.delete("medspace_choose");
+  jar.delete("medspace_bind");
   await clearPatientSession();
   await clearQueueSession();
   redirect("/welcome/patient");

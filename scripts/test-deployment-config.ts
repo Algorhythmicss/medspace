@@ -40,9 +40,10 @@ function verifyConfiguration(candidate: DeploymentConfig) {
   if ("version" in candidate) assert.equal(candidate.version, 2);
   assert.deepEqual(
     Object.keys(candidate).filter((key) => key !== "name" && key !== "version").sort(),
-    ["$schema", "buildCommand", "git"].sort(),
+    ["$schema", "buildCommand", "git", "regions"].sort(),
   );
   assert.equal(candidate.$schema, "https://openapi.vercel.sh/vercel.json");
+  assert.deepEqual(candidate.regions, ["bom1"]);
   assert.equal(candidate.buildCommand, "node scripts/build-release.mjs");
   assert(candidate.buildCommand.length <= 256);
   assert.deepEqual(candidate.git, {
@@ -111,6 +112,12 @@ const mutations: Array<{
   name: string;
   alter: (candidate: DeploymentConfig) => void;
 }> = [
+  {
+    name: "clinic functions moved away from the database",
+    alter: (candidate) => {
+      candidate.regions = ["iad1"];
+    },
+  },
   {
     name: "missing default-deny branch rule",
     alter: (candidate) => {

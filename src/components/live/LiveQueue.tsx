@@ -1,5 +1,18 @@
 "use client";
 import Link from "next/link";
+import {
+  ArrowDownUp,
+  Check,
+  CheckCircle2,
+  Clock3,
+  Pause,
+  UserRoundPlus,
+  Search,
+  PhoneCall,
+  Stethoscope,
+  BookOpen,
+} from "lucide-react";
+import { QueueLoading } from "./WaitCard";
 import { useRouter } from "next/navigation";
 import {
   ChangeOrder,
@@ -33,6 +46,7 @@ function CheckIn({
   const [mode, setMode] = useState<"search" | "new">("search"),
     [query, setQuery] = useState(""),
     [mobile, setMobile] = useState(""),
+    [searching, setSearching] = useState(false),
     [matches, setMatches] = useState<Match[]>([]),
     [message, setMessage] = useState("");
   useEffect(() => {
@@ -41,11 +55,16 @@ function CheckIn({
     const timer = setTimeout(() => {
       searchPatientsForQueue(query)
         .then((value) => {
-          if (!cancelled) setMatches(value);
+          if (!cancelled) {
+            setMatches(value);
+            setSearching(false);
+          }
         })
         .catch(() => {
-          if (!cancelled)
+          if (!cancelled) {
+            setSearching(false);
             setMessage("Could not search. Check the connection and try again.");
+          }
         });
     }, 200);
     return () => {
@@ -90,6 +109,7 @@ function CheckIn({
       confirmDifferentPerson: Boolean(samePhone),
     });
     if (value) {
+      setSearching(false);
       setQuery("");
       setMatches([]);
       setMessage(`Checked in · #${value.number}`);
@@ -105,19 +125,19 @@ function CheckIn({
       <div className="mb-3 flex gap-2">
         <button
           type="button"
-          className="chip"
+          className="chip inline-flex items-center gap-2"
           data-on={mode === "search"}
           onClick={() => setMode("search")}
         >
-          Find patient
+          <Search size={16} aria-hidden /> Find patient
         </button>
         <button
           type="button"
-          className="chip"
+          className="chip inline-flex items-center gap-2"
           data-on={mode === "new"}
           onClick={() => setMode("new")}
         >
-          New patient
+          <UserRoundPlus size={16} aria-hidden /> New patient
         </button>
       </div>
       {mode === "search" ? (
@@ -129,12 +149,29 @@ function CheckIn({
               value={query}
               disabled={disabled}
               onChange={(event) => {
+                setSearching(!!event.target.value.trim());
                 setQuery(event.target.value);
                 setMatches([]);
                 setMessage("");
               }}
             />
           </label>
+          {searching ? (
+            <span
+              role="status"
+              className="t-cap mt-2 flex items-center gap-2 text-peri"
+            >
+              <span className="queue-spinner" />
+              Finding patients…
+            </span>
+          ) : (
+            !message &&
+            query.trim() &&
+            !matches.length &&
+            !similar.length && (
+              <p className="t-cap mt-2 text-ink2">No matching patients.</p>
+            )
+          )}
           {possible}
           <ul className="mt-2 divide-y divide-hairline">
             {matches.map((patient) => (
@@ -309,6 +346,8 @@ export default function LiveQueue({ role }: { role: "doctor" | "staff" }) {
   const live = useClinicState(role);
   const router = useRouter();
   const [selected, setSelected] = useState("");
+  const [ordering, setOrdering] = useState(false);
+  const [editing, setEditing] = useState("");
   const today = !live.data?.days || selected !== live.data.days[1].dayKey;
   const entries = live.data?.entries ?? [],
     active = entries.find((entry) => entry.status !== "waiting"),
@@ -344,6 +383,12 @@ export default function LiveQueue({ role }: { role: "doctor" | "staff" }) {
     });
     if (result) router.push("/patients/" + entry.patientId + "/visit/new");
   }
+  if (!live.data && !live.error)
+    return (
+      <section aria-label="Live queue">
+        <QueueLoading />
+      </section>
+    );
   return (
     <section
       aria-labelledby="live-queue-heading"
@@ -360,7 +405,7 @@ export default function LiveQueue({ role }: { role: "doctor" | "staff" }) {
                 ? "Updates paused — last saved state"
                 : live.data
                   ? `${total} ${today ? "waiting" : "booked"} · updates every few seconds`
-                  : "Loading the clinic queue…"}
+                  : "Queue unavailable"}
             </p>
           </div>
           {role === "doctor" && live.data ? (
@@ -382,7 +427,11 @@ export default function LiveQueue({ role }: { role: "doctor" | "staff" }) {
             <QueueDays
               days={live.data.days}
               index={today ? 0 : 1}
-              choose={(i) => setSelected(live.data!.days![i].dayKey)}
+              choose={(i) => {
+                setEditing("");
+                setOrdering(false);
+                setSelected(live.data!.days![i].dayKey);
+              }}
             />
           </div>
         )}
@@ -415,12 +464,29 @@ export default function LiveQueue({ role }: { role: "doctor" | "staff" }) {
             mutate={live.mutate}
           />
         )}
+        {live.error && !live.data && (
+          <button
+            className="queue-action mt-3"
+            onClick={() => void live.refresh().catch(() => {})}
+          >
+            Retry
+          </button>
+        )}
         {live.error ? (
           <p role="alert" className="t-cap mt-3 text-coral">
             {live.error}
           </p>
         ) : null}
-        {live.pending ? (
+        {live.busy && (
+          <p
+            role="status"
+            className="t-cap mt-3 flex items-center gap-2 text-peri"
+          >
+            <span className="queue-spinner" />
+            Updating queue…
+          </p>
+        )}
+        {live.pending && !live.busy ? (
           <div className="mt-3 rounded-xl bg-buttersoft p-3">
             <p className="t-cap">
               This action is not yet confirmed. Retry it before making another
@@ -437,6 +503,8 @@ export default function LiveQueue({ role }: { role: "doctor" | "staff" }) {
         ) : null}
       </div>
       {today &&
+        !ordering &&
+        live.data &&
         (role === "staff" ? (
           <CheckIn
             reservations={waiting.filter((e) => !e.arrivedAt)}
@@ -459,7 +527,7 @@ export default function LiveQueue({ role }: { role: "doctor" | "staff" }) {
             </div>
           </details>
         ))}
-      {today && active ? (
+      {today && active && !ordering ? (
         <div className="card border border-peri/25 p-4">
           <p className="label">
             {active.status === "called" ? "Called" : "With the doctor"}
@@ -518,159 +586,210 @@ export default function LiveQueue({ role }: { role: "doctor" | "staff" }) {
         </div>
       ) : null}
       <div>
-        <h3 className="label mb-2 px-1">
-          {today ? "Waiting" : "Tomorrow"} · {total}
-          {waiting.length > total ? ` · ${waiting.length - total} on hold` : ""}
-        </h3>
+        <div className="queue-toolbar">
+          <h3 className="t-head">
+            {today ? "Waiting" : "Tomorrow"} · {total}
+            {waiting.length > total
+              ? ` · ${waiting.length - total} on hold`
+              : ""}
+          </h3>
+          {live.data?.days &&
+            (ordering || (waiting.length > 0 && (today || total > 1))) && (
+              <button
+                className="queue-action"
+                aria-pressed={ordering}
+                disabled={live.busy}
+                onClick={() => {
+                  setEditing("");
+                  setOrdering(!ordering);
+                }}
+              >
+                {ordering ? (
+                  <>
+                    <Check size={18} aria-hidden />
+                    Done
+                  </>
+                ) : (
+                  <>
+                    <ArrowDownUp size={18} aria-hidden />
+                    Reorder
+                  </>
+                )}
+              </button>
+            )}
+        </div>
+        {ordering && (
+          <p className="t-cap mb-3 text-ink2">
+            Tap a patient to move or hold. Ticket numbers stay the same.
+          </p>
+        )}
         {live.data && !waiting.length ? (
           <p className="card p-5 text-ink3">
             {today ? "No one is waiting." : "No bookings for tomorrow."}
           </p>
         ) : null}
         <ol className="space-y-2">
-          {waiting.map((entry, index) => (
-            <li key={entry.id} className="card p-4">
-              <div className="flex items-start gap-3">
-                <span className="t-num flex h-10 min-w-10 items-center justify-center rounded-xl bg-perisoft px-2 text-peri">
-                  {entry.number ?? "—"}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="t-head break-words">{entry.name}</p>
-                  <p className="t-micro mt-1 text-ink3">
-                    {entry.heldAt
-                      ? "On hold"
-                      : entry.arrivedAt
-                        ? `${index === 0 ? "Next waiting" : "Checked in"} · File ${entry.fileNumber} · ${new Date(entry.arrivedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}`
-                        : today
-                          ? "Booked online · not here yet"
-                          : "Booked online"}
-                    {entry.source === "online" && entry.arrivedAt
-                      ? " · Online"
-                      : ""}
-                    {entry.vitalsReady ? " · Vitals ready" : ""}
-                  </p>
-                  {!entry.arrivedAt && entry.contact && (
-                    <p className="t-cap mt-1 text-ink2">{entry.contact}</p>
-                  )}
-                  {today &&
-                    !entry.heldAt &&
-                    live.data?.settings.averageMinutes &&
-                    !live.data.settings.paused &&
-                    !live.stale && (
-                      <p className="t-cap mt-1 font-medium text-peri">
-                        {index === 0 && !active
-                          ? "First in line"
-                          : `${index + 1} in line · ${etaLabel(patientQueue(entries, entry, live.data.settings, new Date(live.data.serverTime)).estimateMinutes)}`}
-                      </p>
-                    )}
-                  {role === "doctor" && (entry.assessmentsToReview || 0) > 0 ? (
-                    <Link
-                      className="t-cap mt-1 inline-flex min-h-11 items-center text-peri"
-                      href={`/patients/${entry.patientId}#assessment-review`}
-                    >
-                      {entry.assessmentsToReview} assessment
-                      {entry.assessmentsToReview === 1 ? "" : "s"} to review
-                    </Link>
-                  ) : null}
-                  {role === "doctor" && (entry.photosToReview || 0) > 0 ? (
-                    <Link
-                      className="t-cap mt-1 inline-flex min-h-11 items-center text-peri"
-                      href={`/patients/${entry.patientId}#progress-photos`}
-                    >
-                      {entry.photosToReview} progress photo
-                      {entry.photosToReview === 1 ? "" : "s"} to review
-                    </Link>
-                  ) : null}
-                </div>
-              </div>
-              {today && !entry.arrivedAt && (
-                <div className="mt-3">
-                  <ScanPatient
-                    entryId={entry.id}
-                    disabled={disabled}
-                    mutate={live.mutate}
-                  />
-                </div>
-              )}
-              {entry.arrivedAt && entry.vitals ? (
-                <QueueVitals
-                  entryId={entry.id}
-                  vitals={entry.vitals}
-                  revision={entry.revision}
+          {waiting.map((entry, index) =>
+            ordering ? (
+              <li key={entry.id}>
+                <ChangeOrder
+                  key={`${live.data?.revision}-${index}`}
+                  entry={entry}
+                  editing={editing === entry.id}
+                  edit={(open) => setEditing(open ? entry.id : "")}
+                  position={index + 1}
+                  today={today}
+                  total={total}
+                  revision={live.data!.revision}
+                  mutate={live.mutate}
+                  disabled={disabled}
                 />
-              ) : null}
-              <div className="queue-row-tools flex flex-wrap items-center gap-x-5">
-                {entry.arrivedAt && !entry.connected && (
-                  <QueueTicket entryId={entry.id} />
-                )}
-                {live.data?.days && (
-                  <ChangeOrder
-                    entry={entry}
-                    position={index + 1}
-                    today={today}
-                    total={total}
-                    revision={live.data.revision}
-                    mutate={live.mutate}
-                    disabled={disabled}
-                  />
-                )}
-              </div>
-              <div className="mt-1 flex flex-wrap gap-2 border-t border-hairline pt-2">
-                {!entry.arrivedAt || entry.heldAt ? null : role === "doctor" ? (
-                  <>
-                    <button
-                      className="btn btn-primary"
-                      disabled={
-                        disabled ||
-                        Boolean(active) ||
-                        live.data?.settings.paused
-                      }
-                      onClick={() => void action("call", entry)}
-                    >
-                      Call patient
-                    </button>
-                    {live.data?.days &&
-                      (!active || active.status === "in_consultation") && (
-                        <button
-                          disabled={disabled || live.data.settings.paused}
-                          className="btn btn-secondary"
-                          onClick={() => void openFile(entry)}
-                        >
-                          {active ? "Switch patient" : "Open & start"}
-                        </button>
+              </li>
+            ) : (
+              <li key={entry.id} className="card p-4">
+                <div className="flex items-start gap-3">
+                  <span
+                    className={`t-num flex min-h-12 min-w-12 flex-col items-center justify-center rounded-xl px-2 py-1 ${entry.heldAt ? "bg-buttersoft text-butter" : entry.arrivedAt ? "bg-jadesoft text-jade" : "bg-perisoft text-peri"}`}
+                  >
+                    <span>#{entry.number ?? "—"}</span>
+                    {entry.heldAt ? (
+                      <Pause size={15} aria-label="On hold" />
+                    ) : entry.arrivedAt ? (
+                      <CheckCircle2 size={15} aria-label="Arrived" />
+                    ) : (
+                      <Clock3 size={15} aria-label="Expected" />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="t-head break-words">{entry.name}</p>
+                    <p className="t-micro mt-1 text-ink3">
+                      {entry.heldAt
+                        ? "On hold"
+                        : entry.arrivedAt
+                          ? `${index === 0 ? "Next waiting" : "Checked in"} · File ${entry.fileNumber} · ${new Date(entry.arrivedAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}`
+                          : today
+                            ? "Booked online · not here yet"
+                            : "Booked online"}
+                      {entry.source === "online" && entry.arrivedAt
+                        ? " · Online"
+                        : ""}
+                      {entry.vitalsReady ? " · Vitals ready" : ""}
+                    </p>
+                    {!entry.arrivedAt && entry.contact && (
+                      <p className="t-cap mt-1 text-ink2">{entry.contact}</p>
+                    )}
+                    {today &&
+                      !entry.heldAt &&
+                      live.data?.settings.averageMinutes &&
+                      !live.data.settings.paused &&
+                      !live.stale && (
+                        <p className="t-cap mt-1 font-medium text-peri">
+                          {index === 0 && !active
+                            ? "First in line"
+                            : `${index + 1} in line · ${etaLabel(patientQueue(entries, entry, live.data.settings, new Date(live.data.serverTime)).estimateMinutes)}`}
+                        </p>
                       )}
+                    {role === "doctor" &&
+                    (entry.assessmentsToReview || 0) > 0 ? (
+                      <Link
+                        className="t-cap mt-1 inline-flex min-h-11 items-center text-peri"
+                        href={`/patients/${entry.patientId}#assessment-review`}
+                      >
+                        {entry.assessmentsToReview} assessment
+                        {entry.assessmentsToReview === 1 ? "" : "s"} to review
+                      </Link>
+                    ) : null}
+                    {role === "doctor" && (entry.photosToReview || 0) > 0 ? (
+                      <Link
+                        className="t-cap mt-1 inline-flex min-h-11 items-center text-peri"
+                        href={`/patients/${entry.patientId}#progress-photos`}
+                      >
+                        {entry.photosToReview} progress photo
+                        {entry.photosToReview === 1 ? "" : "s"} to review
+                      </Link>
+                    ) : null}
+                  </div>
+                </div>
+                {today && !entry.arrivedAt && (
+                  <div className="mt-3">
+                    <ScanPatient
+                      entryId={entry.id}
+                      disabled={disabled}
+                      mutate={live.mutate}
+                    />
+                  </div>
+                )}
+                {entry.arrivedAt && entry.vitals ? (
+                  <QueueVitals
+                    entryId={entry.id}
+                    vitals={entry.vitals}
+                    revision={entry.revision}
+                  />
+                ) : null}
+                <div className="queue-row-tools flex flex-wrap items-center gap-x-5">
+                  {entry.arrivedAt && !entry.connected && (
+                    <QueueTicket entryId={entry.id} />
+                  )}
+                </div>
+                <div className="mt-1 flex flex-wrap gap-2 border-t border-hairline pt-2 [&_.btn]:inline-flex [&_.btn]:items-center [&_.btn]:justify-center [&_.btn]:gap-2">
+                  {!entry.arrivedAt || entry.heldAt ? null : role ===
+                    "doctor" ? (
+                    <>
+                      <button
+                        className="btn btn-primary"
+                        disabled={
+                          disabled ||
+                          Boolean(active) ||
+                          live.data?.settings.paused
+                        }
+                        onClick={() => void action("call", entry)}
+                      >
+                        <PhoneCall aria-hidden size={16} /> Call patient
+                      </button>
+                      {live.data?.days &&
+                        (!active || active.status === "in_consultation") && (
+                          <button
+                            disabled={disabled || live.data.settings.paused}
+                            className="btn btn-secondary"
+                            onClick={() => void openFile(entry)}
+                          >
+                            <Stethoscope aria-hidden size={16} />{" "}
+                            {active ? "Switch patient" : "Open & start"}
+                          </button>
+                        )}
+                      <Link
+                        className="btn btn-secondary"
+                        href={`/patients/${entry.patientId}`}
+                      >
+                        <BookOpen aria-hidden size={16} /> Review history
+                      </Link>
+                    </>
+                  ) : (
                     <Link
                       className="btn btn-secondary"
-                      href={`/patients/${entry.patientId}`}
+                      href={`/queue/intake/${entry.patientId}`}
                     >
-                      Review history
+                      Add history
                     </Link>
-                  </>
-                ) : (
-                  <Link
-                    className="btn btn-secondary"
-                    href={`/queue/intake/${entry.patientId}`}
-                  >
-                    Add history
-                  </Link>
-                )}
-                <button
-                  className="t-cap min-h-11 px-3 text-ink3"
-                  disabled={disabled}
-                  onClick={() => {
-                    if (
-                      confirm(
-                        "Remove this person from the queue? Their number will not be reused.",
+                  )}
+                  <button
+                    className="t-cap min-h-11 px-3 text-ink3"
+                    disabled={disabled}
+                    onClick={() => {
+                      if (
+                        confirm(
+                          "Remove this person from the queue? Their number will not be reused.",
+                        )
                       )
-                    )
-                      void action("cancel", entry);
-                  }}
-                >
-                  Remove
-                </button>
-              </div>
-            </li>
-          ))}
+                        void action("cancel", entry);
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ),
+          )}
         </ol>
       </div>
     </section>

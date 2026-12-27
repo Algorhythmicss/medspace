@@ -63,7 +63,7 @@ export default function ContinueWithGoogle({
             : "Continue with Google"}
       </button>
       <p className="t-micro mt-2 px-1 text-ink3">
-        {queueLogin ? "Use your own Google account. Your care plan stays separate." : lang === "hi"
+        {queueLogin ? "One sign-in for your clinics and approved care plans." : lang === "hi"
           ? "Google केवल अगली बार पहचान के लिए आपका अकाउंट और ईमेल बताता है। क्लिनिक इस जोड़ को मंज़ूर करता है; MedSpace आपका Drive या contacts नहीं पढ़ता।"
           : "Google only confirms your account and email for future access. The clinic must approve the link; MedSpace does not read your Drive or contacts."}
       </p>

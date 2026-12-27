@@ -13,8 +13,9 @@ export function useClinicState(
   role: string,
   planToken?: string,
   endpoint = `/api/live?view=${role.split(":")[0]}`,
+  initial?: ClinicSnapshot,
 ) {
-  const [data, setData] = useState<ClinicSnapshot | null>(null),
+  const [data, setData] = useState<ClinicSnapshot | null>(initial ?? null),
     [error, setError] = useState(""),
     [stale, setStale] = useState(false),
     [pending, setPending] = useState<Command | null>(null),
@@ -121,11 +122,11 @@ export function useClinicState(
   );
   useEffect(() => {
     mounted.current = true;
-    newest.current = -1;
-    newestTime.current = 0;
+    newest.current = initial?.revision ?? -1;
+    newestTime.current = initial ? Date.parse(initial.serverTime) : 0;
     // A changed credential is an external session change: clear the previous view.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setData(null);
+    setData(initial ?? null);
     pendingRef.current = null;
     setPending(null);
     setBusy(false);
@@ -194,7 +195,7 @@ export function useClinicState(
       window.removeEventListener("online", resume);
       window.removeEventListener("focus", resume);
     };
-  }, [refresh, storageKey]);
+  }, [refresh, storageKey, initial]);
   const send = useCallback(
     async (command: Command) => {
       if (busy) return null;

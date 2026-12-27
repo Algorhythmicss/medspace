@@ -25,7 +25,7 @@ export default async function ChoosePatient() {
   if (!chooser) redirect("/welcome/patient");
 
   const patients = await db.patient.findMany({
-    where: { id: { in: chooser.ids } },
+    where: { id: { in: chooser.ids }, access: { some: {provider:"google", providerUserId:chooser.s, status:"active"} } },
     select: { id: true, name: true, dob: true, ageYears: true, sex: true },
   });
   if (patients.length === 0) redirect("/welcome/patient?e=nolink");

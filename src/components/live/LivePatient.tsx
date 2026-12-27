@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { etaLabel, type PhotoRequest } from "@/lib/live-clinic";
+import { QueueLoading, WaitCard } from "./WaitCard";
 import { useClinicState } from "./useClinicState";
 import PrivateMedia from "./PrivateMedia";
 import { useCareRefresh } from "./useCareRefresh";
@@ -175,15 +176,18 @@ export default function LivePatient({
   patientId,
   planToken,
   ticketOnly = false,
+  initial,
 }: {
   patientId: string;
   planToken?: string;
   ticketOnly?: boolean;
+  initial?: import("@/lib/live-clinic").ClinicSnapshot;
 }) {
   const live = useClinicState(
       `patient:${patientId}`,
       planToken,
       ticketOnly ? "/api/live/ticket" : "/api/live?view=patient",
+      initial,
     ),
     queue = live.data?.patientQueue,
     entry = queue?.entry;
@@ -202,75 +206,69 @@ export default function LivePatient({
               : queue?.held
                 ? "Your place is on hold. Please speak to reception."
                 : entry
-                  ? "You’re checked in"
-                  : "You’re not in today’s queue";
+                  ? queue?.arrived
+                    ? "You’re checked in"
+                    : "Booked · check in on arrival"
+                  : "No check-in yet today";
   return (
     <div className="my-5 space-y-4">
       <section className="card p-4" aria-labelledby="patient-queue-heading">
-        <h2 id="patient-queue-heading" className="t-head">
-          Your place in the queue
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="patient-queue-heading" className="t-head">
+            Your place in the queue
+          </h2>
+          {live.data && !live.stale && (
+            <span className="t-cap inline-flex items-center gap-1.5 font-semibold text-jade">
+              <i aria-hidden className="h-2 w-2 rounded-full bg-jade" />
+              Live
+            </span>
+          )}
+        </div>
         {live.data ? (
           <>
-            <p className="t-cap mt-2 text-ink2" role="status">
-              {status}
-            </p>
-            {entry && queue?.position ? (
-              <div className="mt-4 flex items-start justify-between gap-3">
-                <div>
-                  <p className="t-micro text-ink3">Your number</p>
-                  <p className="t-title mt-1 text-peri">
-                    {entry.number ?? "Awaiting number"}
-                  </p>
-                  <p className="t-cap mt-1 text-ink3">
-                    Position {queue.position}
-                    {queue.ahead
-                      ? ` · ${queue.ahead} ${queue.ahead === 1 ? "person" : "people"} ahead`
-                      : ""}
-                  </p>
-                </div>
-                {entry.status === "waiting" ? (
-                  <div className="text-right">
-                    <p className="t-micro text-ink3">Estimated wait</p>
-                    <p className="t-head mt-1">
-                      {live.stale
-                        ? "Updating…"
-                        : live.data.settings.paused
-                          ? "Queue paused"
-                          : !live.data.settings.averageMinutes
-                            ? "Not set yet"
-                            : etaLabel(queue.estimateMinutes)}
-                    </p>
-                  </div>
-                ) : null}
+            {entry &&
+            queue &&
+            ["waiting", "called", "in_consultation"].includes(entry.status) ? (
+              <div className="mt-3">
+                <WaitCard
+                  number={entry.number}
+                  status={entry.status}
+                  label={status}
+                  estimate={
+                    live.data.settings.averageMinutes
+                      ? etaLabel(queue.estimateMinutes)
+                      : "Not set yet"
+                  }
+                  ahead={queue.ahead}
+                  position={queue.position}
+                  held={!!queue.held}
+                  stale={live.stale}
+                  paused={live.data.settings.paused}
+                />
               </div>
-            ) : !entry ? (
-              <p className="t-cap mt-2 text-ink3">
-                Reception checks you in when you arrive at the clinic.
+            ) : (
+              <p className="t-cap mt-2 text-ink2" role="status">
+                {status}
               </p>
-            ) : null}
-            {entry?.status === "expired" ? (
-              <p className="t-cap mt-2 text-ink3">
-                Ask reception to check you in and share today’s queue ticket.
+            )}
+            {entry?.status === "expired" && (
+              <p className="t-cap mt-2 text-ink2">
+                Ask reception for a fresh ticket.
               </p>
-            ) : null}
-            {entry?.status === "waiting" ? (
-              <p className="t-micro mt-3 text-ink3">
-                {live.data.settings.paused
-                  ? "Your place is saved. The clinic will resume updates when it is ready."
-                  : "Estimates include extra time and can change. Your number stays the same as your position moves."}
+            )}
+            {live.stale && (
+              <p className="t-cap mt-2 text-ink2">
+                Connection interrupted. The last saved position may be out of
+                date.
               </p>
-            ) : null}
-            <p className="t-micro mt-3 text-ink3">
-              {live.stale
-                ? "Connection interrupted. The last saved position may be out of date."
-                : "Updates every few seconds while this page is open."}
-            </p>
+            )}
           </>
-        ) : (
-          <p className="t-cap mt-2 text-ink3">
-            {live.error || "Checking the clinic queue…"}
+        ) : live.error ? (
+          <p role="alert" className="t-cap mt-3 text-coral">
+            {live.error}
           </p>
+        ) : (
+          <QueueLoading compact />
         )}
         {live.data && live.error ? (
           <p role="alert" className="t-cap mt-2 text-coral">

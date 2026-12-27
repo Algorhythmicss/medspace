@@ -1,11 +1,11 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  CheckCircle2,
+  UsersRound,
   Clock3,
   MapPin,
   Phone,
-  QrCode,
+  ChevronDown,
   RefreshCw,
 } from "lucide-react";
 import {
@@ -18,6 +18,7 @@ import {
 } from "@/lib/queue-model";
 import { etaLabel } from "@/lib/live-clinic";
 import { telLink } from "@/lib/phone";
+import { WaitCard, QueueLoading } from "./WaitCard";
 import { QueueDays } from "./QueueDays";
 
 type Booking = {
@@ -220,118 +221,81 @@ function Ticket({
             ? "Checked in"
             : "Booked · check in on arrival";
   return (
-    <section className="hero p-5" aria-label="Your ticket">
-      <div className="relative">
-        <p
-          role="status"
-          className="flex items-center gap-2 text-sm font-medium text-white"
-        >
-          <CheckCircle2 aria-hidden size={17} />
-          {stale ? "Last saved ticket" : message}
-        </p>
-        <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="t-cap">Your number</p>
-            <p className="text-5xl font-semibold tracking-tight text-white tabular-nums">
-              #{mine.number}
-            </p>
-          </div>
-          {mine.status === "waiting" && (
-            <div className="pb-1 text-right">
-              <p className="t-cap">
-                {mine.expectedMinute !== null
-                  ? "Estimated turn"
-                  : "Estimated wait"}
-              </p>
-              <strong
-                className="mt-1 block text-[19px] text-white"
-                aria-live="polite"
-              >
-                {waitText(day, stale)}
-              </strong>
-              {mine.ahead !== null && (
-                <p className="t-cap mt-0.5">{mine.ahead} ahead</p>
-              )}
-            </div>
-          )}
-        </div>
-        {mine.status === "waiting" && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/20 pt-3">
-            <p className="t-cap min-w-36 flex-1">
-              {mine.held
-                ? "Check with reception to rejoin the line."
-                : mine.arrived
-                  ? "Stay nearby. Your wait updates as the queue moves."
-                  : "Show your ID at reception to confirm you’re here."}
-            </p>
-            {!mine.arrived && (
-              <button
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-semibold text-[var(--peri-2)]"
-                onClick={showId}
-              >
-                <QrCode size={17} /> Show ID
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    </section>
+    <WaitCard
+      {...mine}
+      held={!!mine.held}
+      paused={day.state === "paused"}
+      label={message}
+      estimate={waitText(day, stale)}
+      stale={stale}
+      future={mine.expectedMinute !== null}
+      showId={mine.arrived ? undefined : showId}
+    />
   );
 }
+
 function Line({ day, today }: { day: MemberDay; today: boolean }) {
   return (
-    <div className="card p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="t-head">{today ? "Live queue" : "Booking order"}</h3>
-        {today && (
-          <p className="t-cap font-semibold text-jade">
-            {day.serving !== null
-              ? (day.called ? "Called · #" : "With doctor · #") + day.serving
-              : day.arrived + " here"}
-          </p>
-        )}
-      </div>
-      {day.numbers.length > 0 ? (
-        <>
+    <details className="queue-line card">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2 px-4 py-3">
+        <UsersRound aria-hidden className="text-peri" size={20} />
+        <span className="t-cap flex-1 font-semibold">
+          {today ? "Live queue" : "Booking order"}
+        </span>
+        <span className="t-cap font-semibold text-jade">
+          {today && day.serving !== null
+            ? (day.called ? "Called #" : "Now #") + day.serving
+            : today
+              ? day.arrived + " here"
+              : day.booked + " booked"}
+        </span>
+        <ChevronDown size={17} aria-hidden />
+      </summary>
+      <div className="border-t border-hairline p-4">
+        {day.numbers.length ? (
           <ol
-            className="mt-3 flex max-h-44 flex-wrap gap-2 overflow-y-auto"
+            className="flex max-h-48 flex-wrap gap-2 overflow-y-auto"
             aria-label="Queue order"
           >
             {day.numbers.map((e) => {
-              const mine = day.mine?.number === e.number;
+              const own = day.mine?.number === e.number;
               return (
                 <li
                   key={e.number}
-                  aria-label={`Number ${e.number}, ${e.state}${mine ? ", you" : ""}`}
-                  className={`rounded-xl px-3 py-2 text-sm font-semibold tabular-nums ${mine ? "bg-peri text-white" : e.state === "here" ? "bg-jadesoft text-jade" : e.state === "held" ? "bg-buttersoft text-butter" : "bg-sunk text-ink2"}`}
+                  aria-label={`Number ${e.number}, ${e.state}${own ? ", you" : ""}`}
+                  className={`rounded-xl px-3 py-2 text-sm font-semibold ${own ? "bg-peri text-white" : e.state === "here" ? "bg-jadesoft text-jade" : e.state === "held" ? "bg-buttersoft text-butter" : "bg-sunk text-ink2"}`}
                 >
                   {e.number}
-                  {mine ? " · You" : ""}
+                  {own ? " · You" : ""}
                   {e.state === "held" ? " · Hold" : ""}
                 </li>
               );
             })}
           </ol>
-          <p className="t-micro mt-3 text-ink3">
-            {today
-              ? `${day.arrived} checked in · ${day.waiting - day.arrived} expected${day.held ? " · " + day.held + " on hold" : ""}`
-              : "Order can change at reception."}
+        ) : (
+          <p className="t-cap text-ink2">
+            {today ? "No one waiting." : "No bookings yet."}
           </p>
-        </>
-      ) : (
-        <p className="t-cap mt-2 text-ink3">
-          {today ? "No one waiting right now." : "No one booked yet."}
-        </p>
-      )}
-    </div>
+        )}
+        {today && (
+          <div className="t-cap mt-3 flex flex-wrap gap-3 text-ink2">
+            <span>{day.arrived} here</span>
+            <span>{day.waiting - day.arrived} expected</span>
+            {day.held > 0 && <span>{day.held} on hold</span>}
+          </div>
+        )}
+      </div>
+    </details>
   );
 }
 
 export default function MemberQueue({
   view,
   connection,
+  multiple,
   showId,
 }: {
+  multiple: boolean;
   view: string;
   connection: Connection;
   showId: () => void;
@@ -373,10 +337,12 @@ export default function MemberQueue({
     <section className="space-y-3" aria-label="Clinic queue">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0 break-words">
-          <h2 className="text-xl font-semibold tracking-tight">
+          <h2 className={multiple ? "sr-only" : "t-lead"}>
             {clinic.clinicName}
           </h2>
-          <p className="t-cap mt-1 text-ink2">{clinic.doctorName}</p>
+          <p className={multiple ? "t-head" : "t-cap mt-1 text-ink2"}>
+            {clinic.doctorName}
+          </p>
         </div>
         {phone && (
           <a
@@ -401,7 +367,8 @@ export default function MemberQueue({
           className="flex flex-wrap items-center justify-between gap-1 rounded-2xl bg-buttersoft p-3"
         >
           <p className="t-cap font-medium text-ink2">
-            Updates paused · showing last saved state
+            Updates paused{" "}
+            {board ? "· showing last saved state" : "· can’t load the queue"}
           </p>
           <button
             type="button"
@@ -431,11 +398,7 @@ export default function MemberQueue({
           )}
         </div>
       )}
-      {!day && !stale && !live.error && (
-        <p className="t-cap py-3 text-ink3" role="status">
-          Checking the queue…
-        </p>
-      )}
+      {!day && !stale && !live.error && <QueueLoading />}
       {day && (
         <>
           <div className="t-cap flex flex-wrap items-center justify-between gap-1 text-ink2">
@@ -446,7 +409,7 @@ export default function MemberQueue({
             {!stale && (
               <span className="t-micro inline-flex items-center gap-1.5 text-jade">
                 <span className="h-1.5 w-1.5 rounded-full bg-jade" />
-                Auto-updating
+                {today ? "Live" : "Up to date"}
               </span>
             )}
           </div>
@@ -461,19 +424,38 @@ export default function MemberQueue({
               Booking #{mine.number} was cancelled.
             </p>
           )}
-          <Line day={day} today={today} />
+
           {canBook ? (
-            <button
-              disabled={busy || stale || !!pending}
-              className="btn btn-primary min-h-12 w-full disabled:opacity-50"
-              onClick={() => submit("book")}
-            >
-              {busy
-                ? "Confirming…"
-                : today
-                  ? "Book for today"
-                  : "Book for tomorrow"}
-            </button>
+            <div className="card space-y-4 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="t-lead">
+                    {day.waiting
+                      ? day.waiting + (today ? " waiting" : " booked")
+                      : "Be first in line"}
+                  </p>
+                  {today && day.serving !== null && (
+                    <p className="t-cap text-ink2">
+                      {day.called ? "Called" : "With doctor"} · #{day.serving}
+                    </p>
+                  )}
+                </div>
+                <span className="rounded-2xl bg-perisoft p-3 text-peri">
+                  <UsersRound size={26} aria-hidden />
+                </span>
+              </div>
+              <button
+                disabled={busy || stale || !!pending}
+                className="btn btn-primary min-h-12 w-full disabled:opacity-50"
+                onClick={() => submit("book")}
+              >
+                {busy
+                  ? "Confirming…"
+                  : today
+                    ? "Book for today"
+                    : "Book for tomorrow"}
+              </button>
+            </div>
           ) : (
             !active &&
             mine?.status !== "completed" && (
@@ -488,6 +470,7 @@ export default function MemberQueue({
               </p>
             )
           )}
+          <Line key={day.dayKey} day={day} today={today} />
           {mine?.canCancel && (
             <button
               onClick={() => submit("cancel")}

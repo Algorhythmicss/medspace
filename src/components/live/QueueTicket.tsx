@@ -1,4 +1,5 @@
 "use client";
+import { QrCode } from "lucide-react";
 import { useState } from "react";
 import { copyText } from "@/lib/clipboard";
 export default function QueueTicket({ entryId }: { entryId: string }) {
@@ -38,10 +39,11 @@ export default function QueueTicket({ entryId }: { entryId: string }) {
     <div className="mt-2">
       <button
         type="button"
-        className="t-cap inline-flex min-h-11 items-center font-semibold text-peri"
+        className="queue-action"
         disabled={busy}
         onClick={() => (ticket ? setTicket(null) : void open())}
       >
+        <QrCode size={17} aria-hidden />
         {busy
           ? "Preparing queue link…"
           : ticket
